@@ -1,0 +1,127 @@
+.booking-history-section {
+    margin-top: 2rem;
+    width: 100%;
+}
+
+.history-section-title {
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: #ffffff;
+    margin-bottom: 1rem;
+    border-left: 4px solid #90002b;
+    padding-left: 10px;
+}
+
+.history-loading,
+.history-empty-card {
+    background: #161b22;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 1.5rem;
+    color: #94a3b8;
+    text-align: center;
+    font-size: 0.95rem;
+}
+
+.history-cards-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.history-card {
+    background: linear-gradient(145deg, #161b22, #0d1117);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 1.25rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.history-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.history-ref {
+    font-size: 0.78rem;
+    font-family: monospace;
+    color: #94a3b8;
+    text-transform: uppercase;
+}
+
+.history-movie-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #ffffff;
+    margin: 2px 0 0 0;
+}
+
+.history-status-badge {
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 20px;
+    text-transform: uppercase;
+}
+
+.history-status-badge.confirmed {
+    background: rgba(16, 185, 129, 0.15);
+    color: #34d399;
+    border: 1px solid #059669;
+}
+
+.history-status-badge.pending {
+    background: rgba(245, 158, 11, 0.15);
+    color: #fbbf24;
+    border: 1px solid #d97706;
+}
+
+.history-status-badge.cancelled {
+    background: rgba(239, 68, 68, 0.15);
+    color: #f87171;
+    border: 1px solid #dc2626;
+}
+
+.history-details-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    padding: 12px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.history-detail-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 0.9rem;
+    color: #e2e8f0;
+}
+
+.detail-caption {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    color: #64748b;
+    font-weight: 600;
+}
+
+.history-seats {
+    font-weight: 700;
+    color: #93c5fd;
+}
+
+.history-price {
+    color: #34d399;
+    font-size: 1rem;
+}
+
+.history-card-footer {
+    font-size: 0.8rem;
+    color: #64748b;
+    text-align: right;
+}
