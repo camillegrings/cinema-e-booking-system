@@ -100,11 +100,11 @@ export const PaymentPage: React.FC = () => {
 		return isNaN(d.getTime())
 			? order.showTime
 			: d.toLocaleDateString("en-US", {
-					weekday: "short",
-					month: "short",
-					day: "numeric",
-					year: "numeric",
-				});
+				weekday: "short",
+				month: "short",
+				day: "numeric",
+				year: "numeric",
+			});
 	})();
 
 	const formattedTime = (() => {
@@ -112,10 +112,10 @@ export const PaymentPage: React.FC = () => {
 		return isNaN(d.getTime())
 			? ""
 			: d.toLocaleTimeString("en-US", {
-					hour: "numeric",
-					minute: "2-digit",
-					hour12: true,
-				});
+				hour: "numeric",
+				minute: "2-digit",
+				hour12: true,
+			});
 	})();
 
 	const handleProceedToPayment = (e: React.FormEvent) => {
@@ -132,37 +132,57 @@ export const PaymentPage: React.FC = () => {
 		setStep("PAYMENT");
 	};
 
-	/* Payment submission (requires form submission)
-    const handleCompletePayment = (e: React.FormEvent) => {
-        e.preventDefault();
-        setPaymentError('');
 
-        if (paymentMode === 'SAVED' && !selectedCardId) {
-            setPaymentError('Please select a saved payment card.');
-            return;
-        }
-
-        if (paymentMode === 'NEW') {
-            if (!newCard.name.trim() || newCard.cardNumber.replace(/\s/g, '').length < 13 || !newCard.exp.trim() || newCard.cvv.length < 3) {
-                setPaymentError('Please fill out all card details accurately.');
-                return;
-            }
-        }
-        setIsProcessing(true);
-    };
-    */
-
-	// Payment submission (no requirements)
 	const handleCompletePayment = (e: React.FormEvent) => {
 		e.preventDefault();
-		setPaymentError("");
+		setPaymentError('');
 
-		const mockRef = `BK-${Math.floor(100000 + Math.random() * 900000)}`;
-		setBookingReference(mockRef);
-		setStep("CONFIRMED");
+		if (paymentMode === 'SAVED' && !selectedCardId) {
+			setPaymentError('Please select a saved payment card.');
+			return;
+		}
 
-		sessionStorage.clear();
+		if (paymentMode === 'NEW') {
+			if (!newCard.name.trim() ||
+				newCard.cardNumber.replace(/\s/g, '').length < 13 ||
+				!newCard.exp.trim() ||
+				newCard.cvv.length < 3) {
+				setPaymentError('Please fill out all card details accurately.');
+				return;
+			}
+		}
+
+		const book_id = `BK-${Math.floor(100000 + Math.random() * 900000)}`;
+
+		const completeForm = {
+			booking_number: book_id,
+			movie_title: order.movieTitle,
+			showroom_name: order.showroom,
+			show_time: order.showTime,
+			selected_seats: order.selectedSeats,
+			tickets: order.tickets,
+			total_amount: order.subtotal,
+			booking_date: new Date().toISOString(),
+			status: 'CONFIRMED',
+			confirmation_email: email
+		};
+
+		// Save the data to a local storage by userId so that User Profiles can load it
+		const storage_key = `user_bookings_${user?.id || email}`;
+		const existingRaw = localStorage.getItem(storage_key);
+		const existingList = existingRaw ? JSON.parse(existingRaw) : [];
+		localStorage.setItem(storage_key, JSON.stringify([completeForm, ...existingList]));
+
+		setBookingReference(book_id);
+		setStep('CONFIRMED');
+
+		// Clean up temporary session data
+    sessionStorage.removeItem('current_checkout_order');
+    sessionStorage.removeItem(`booking_tickets_${order.showtimeId}`);
+    sessionStorage.removeItem(`booking_seats_${order.showtimeId}`);
+		
 	};
+
 
 	return (
 		<div className='payment-page-container'>

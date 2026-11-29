@@ -3,6 +3,7 @@ import { Header } from "../components/Header.js";
 import "./ProfilePage.css";
 import { PaymentCardForm } from '../components/PaymentCardForm.js'
 import { useAuth } from "../context/AuthContext.js";
+import { BookingHistory } from '../components/BookingHistory.js';
 
 export type Address = {
     street: string;
@@ -267,6 +268,7 @@ export const ProfilePage: React.FC = () => {
                         Save Profile Changes
                     </button>
                 </form>
+                <BookingHistory />
             </div>
         </div>
     );
