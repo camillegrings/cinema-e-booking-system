@@ -38,7 +38,10 @@ const requestVerificationCode = (
 			Query<IMySQLResult>(connection, query, false)
 				.then((users) => {
 					const verificationCode = randomInt(100000, 999999).toString();
-					let query = `INSERT INTO tokens (user_id, email, verification_code) VALUES ("${users[0].id}", "${email}", "${verificationCode}")`;
+					var date = new Date();
+					date.setMinutes(date.getMinutes() + 10);
+
+					let query = `INSERT INTO verification_tokens (user_id, token, purpose, expires_at, used) VALUES (${users[0].id}, "${verificationCode}", "REGISTRATION", "${date.toISOString().slice(0, 19).replace("T", " ")}", FALSE)`;
 
 					Query<IMySQLResult>(connection, query, false).then(() => {
 						Email.sendVerificationCode(email, verificationCode);
@@ -89,7 +92,10 @@ const requestResetPasswordCode = (
 			Query<IMySQLResult>(connection, query, false)
 				.then((users) => {
 					const verificationCode = randomInt(100000, 999999).toString();
-					let query = `INSERT INTO tokens (user_id, email, verification_code) VALUES ("${users[0].id}", "${email}", "${verificationCode}")`;
+					var date = new Date();
+					date.setMinutes(date.getMinutes() + 10);
+
+					let query = `INSERT INTO verification_tokens (user_id, token, purpose, expires_at, used ) VALUES (${users[0].id}, "${verificationCode}", "PASSWORD_RESET", "${date.toISOString().slice(0, 19).replace("T", " ")}", FALSE)`;
 
 					Query<IMySQLResult>(connection, query, false).then(() => {
 						Email.sendPasswordResetCode(email, verificationCode);
@@ -126,7 +132,7 @@ const requestResetPasswordCode = (
 const verifyEmail = (req: Request, res: Response, next: NextFunction) => {
 	let { verification_code } = req.body;
 
-	let query = `SELECT * FROM tokens WHERE verification_code = "${verification_code}" LIMIT 1`;
+	let query = `SELECT * FROM verification_tokens WHERE token = "${verification_code}" LIMIT 1`;
 
 	Connect().then((connection) => {
 		connection.beginTransaction((err) => {
@@ -136,11 +142,29 @@ const verifyEmail = (req: Request, res: Response, next: NextFunction) => {
 			Query<IToken[]>(connection, query, false).then((token) => {
 				if (!token.length) {
 					return res.status(401).json({
-						message: "Verification code does not exist.",
+						message: "Incorrect verification code.",
 					});
 				}
 
-				let query = `SELECT * FROM users WHERE email = "${token[0]?.email}" LIMIT 1`;
+				if (token[0]?.used) {
+					return res.status(401).json({
+						message: "Verification code has already been used.",
+					});
+				}
+
+				if (token[0]?.purpose != "REGISTRATION") {
+					return res.status(401).json({
+						message: "Incorrect verification code.",
+					});
+				}
+
+				// if (!(token[0]?.expires_at < new Date(new Date()))) {
+				// 	return res.status(401).json({
+				// 		message: "Verification code has already expired.",
+				// 	});
+				// }
+
+				let query = `SELECT * FROM users WHERE id = "${token[0]?.user_id}" LIMIT 1`;
 				Query<IUser[]>(connection, query, false)
 					.then((user) => {
 						if (!user.length) {
@@ -151,7 +175,7 @@ const verifyEmail = (req: Request, res: Response, next: NextFunction) => {
 
 						let query = `UPDATE customers SET is_verified = TRUE WHERE user_id = "${user[0]?.id}"`;
 						Query<QueryResult>(connection, query, false).then(() => {
-							let query = `DELETE FROM tokens WHERE verification_code = "${verification_code}"`;
+							let query = `UPDATE verification_tokens SET used = TRUE WHERE token = "${verification_code}"`;
 							Query<QueryResult>(connection, query, false).then(() => {
 								logging.info(NAMESPACE, `User verification successful.`);
 
@@ -185,7 +209,8 @@ const verifyEmail = (req: Request, res: Response, next: NextFunction) => {
 
 const resetPassword = (req: Request, res: Response, next: NextFunction) => {
 	let { new_password, verification_code } = req.body;
-	let query = `SELECT * FROM tokens WHERE verification_code = "${verification_code}" LIMIT 1`;
+
+	let query = `SELECT * FROM verification_tokens WHERE token = "${verification_code}" LIMIT 1`;
 
 	Connect().then((connection) => {
 		connection.beginTransaction((err) => {
@@ -195,10 +220,29 @@ const resetPassword = (req: Request, res: Response, next: NextFunction) => {
 			Query<IToken[]>(connection, query, false).then((token) => {
 				if (!token.length) {
 					return res.status(401).json({
-						message: "Verification code does not exist.",
+						message: "Incorrect verification code.",
 					});
 				}
-				let query = `SELECT * FROM users WHERE email = "${token[0]?.email}" LIMIT 1`;
+
+				if (token[0]?.used) {
+					return res.status(401).json({
+						message: "Verification code has already been used.",
+					});
+				}
+
+				if (token[0]?.purpose != "PASSWORD_RESET") {
+					return res.status(401).json({
+						message: "Incorrect verification code.",
+					});
+				}
+
+				// if (!(token[0]?.expires_at < new Date(new Date()))) {
+				// 	return res.status(401).json({
+				// 		message: "Verification code has already expired.",
+				// 	});
+				// }
+
+				let query = `SELECT * FROM users WHERE id = "${token[0]?.user_id}" LIMIT 1`;
 				Query<IUser[]>(connection, query, false)
 					.then((user) => {
 						if (!user.length) {
@@ -218,9 +262,9 @@ const resetPassword = (req: Request, res: Response, next: NextFunction) => {
 								}
 								let query = `UPDATE users SET password_hash = "${hash}" WHERE id = "${user[0]?.id}"`;
 								Query<QueryResult>(connection, query, false).then(() => {
-									let query = `DELETE FROM tokens WHERE verification_code = "${verification_code}"`;
+									let query = `UPDATE verification_tokens SET used = TRUE WHERE token = "${verification_code}"`;
 									Query<QueryResult>(connection, query, false).then(() => {
-										logging.info(NAMESPACE, `User verification successful.`);
+										logging.info(NAMESPACE, `Password reset successful.`);
 
 										connection.commit((err) => {
 											if (err) {
@@ -253,7 +297,8 @@ const resetPassword = (req: Request, res: Response, next: NextFunction) => {
 };
 
 const register = (req: Request, res: Response, next: NextFunction) => {
-	let { email, firstName, lastName, phone, password, subscribedToPromos } = req.body;
+	let { email, firstName, lastName, phone, password, subscribedToPromos } =
+		req.body;
 
 	// const salt = await bcryptjs.genSalt(10);
 
@@ -266,7 +311,7 @@ const register = (req: Request, res: Response, next: NextFunction) => {
 			});
 		}
 
-		let query = `INSERT INTO users (role, email, password_hash) VALUES ("CUSTOMER", "${email}", "${hash}")`;
+		let query = `INSERT INTO users (email, password_hash) VALUES ("${email}", "${hash}")`;
 
 		Connect().then((connection) => {
 			connection.beginTransaction((err) => {
@@ -324,7 +369,7 @@ const login = (req: Request, res: Response, next: NextFunction) => {
 							message: "Email or password is incorrect.",
 						});
 					}
-					if (user[0].role == "CUSTOMER") {
+					if (user[0]?.role == "CUSTOMER") {
 						let query = `SELECT status, is_verified FROM customers WHERE user_id = ${user[0]?.id}`;
 
 						Query<ICustomer[]>(connection, query, false).then((customer) => {
@@ -334,7 +379,7 @@ const login = (req: Request, res: Response, next: NextFunction) => {
 								});
 							}
 
-							if (customer[0].is_verified == false) {
+							if (customer[0]?.is_verified == false) {
 								return res.status(401).json({
 									message: "User is either not verified or suspended.",
 								});
@@ -350,7 +395,8 @@ const login = (req: Request, res: Response, next: NextFunction) => {
 							return res.status(401).json({
 								message: "Email or password is incorrect.",
 							});
-						} if (result) {
+						}
+						if (result) {
 							signJWT(user[0], (_error, token) => {
 								if (_error) {
 									return res.status(401).json({

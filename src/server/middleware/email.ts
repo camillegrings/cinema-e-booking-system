@@ -2,26 +2,53 @@ import { createTransport } from "nodemailer";
 import logging from "../db/logging.js";
 
 const NAMESPACE = "Email";
+const fromEmail = `Cinema E-Booking System <rclaw0341@gmail.com>`;
 
 const transporter = createTransport({
-	host: "smtp-relay.brevo.com",
-	port: 587,
+	host: process.env.SMTP_SERVER,
+	port: process.env.SMTP_PORT,
 	auth: {
-		user: "bec717001@smtp-brevo.com",
-		pass: "xsmtpsib-d265429c35a5123807832cad57bc7adeabc76269bba44e7b5a1b49645c7c3622-9I8rYoMfprWvgNMq",
+		user: process.env.SMTP_LOGIN,
+		pass: process.env.SMTP_KEY,
 	},
 });
+
+async function send(
+	fromEmail: string = `Cinema E-Booking System <rclaw0341@gmail.com>`,
+	toEmail: string,
+	subject: string,
+	message: string,
+): Promise<void> {
+	transporter.sendMail(
+		{
+			from: `${fromEmail}`,
+			to: `${toEmail}`,
+			subject: `${subject}`,
+			html: `${message}`,
+		},
+		(error, info) => {
+			if (error) {
+				logging.error(NAMESPACE, "Email failed to send.", error);
+				return error;
+			}
+			logging.info(NAMESPACE, "Email sent successfully.", info);
+		},
+	);
+}
 
 export async function sendVerificationCode(
 	toEmail: string,
 	verificationCode: string,
 ): Promise<void> {
+	const subject = "Verify your email";
+	const msg = `<p>Your verification code is <strong>${verificationCode}</strong>. This code will be valid for 10 minutes.</p>`;
+
 	transporter.sendMail(
 		{
-			from: `Cinema E-Booking System <rclaw0341@gmail.com>`,
-			to: `<${toEmail}`,
-			subject: "Verify your email",
-			html: `<p>Your verification code is <strong>${verificationCode}</strong>. This code will be valid for 10 minutes.</p>`,
+			from: `${fromEmail}`,
+			to: `${toEmail}`,
+			subject: `${subject}`,
+			html: `${msg}`,
 		},
 		(error, info) => {
 			if (error) {
@@ -37,32 +64,19 @@ export async function sendPasswordResetCode(
 	toEmail: string,
 	verificationCode: string,
 ): Promise<void> {
-	transporter.sendMail(
-		{
-			from: `Cinema E-Booking System <rclaw0341@gmail.com>`,
-			to: `<${toEmail}`,
-			subject: "Password reset",
-			html: `<p>You requested to reset your password. Your verification code is <strong>${verificationCode}</strong>. This code will be valid for 10 minutes.<br>If you did not request a password reset, ignore this email.</p>`,
-		},
-		(error, info) => {
-			if (error) {
-				logging.error(NAMESPACE, "Email failed to send.", error);
-				return error;
-			}
-			logging.info(NAMESPACE, "Email sent successfully.", info);
-		},
-	);
+	const subject = "Password reset";
+	const msg = `<p>You requested to reset your password. Your verification code is <strong>${verificationCode}</strong>. This code will be valid for 10 minutes.<br>If you did not request a password reset, ignore this email.</p>`;
+
+	send(fromEmail, toEmail, subject, msg);
 }
 
 export async function sendProfileChangedEmail(
-        toEmail: string,
-        what: string,
+	toEmail: string,
+	what: string,
 ): Promise<void> {
-        await transporter.sendMail({
-                from: "noreply@cinemaebooking.com",
-                to: toEmail,
-                subject: "Your profile was updated",
-                html: `<p>Your ${what} on Cinema E-Booking was changed on ${new Date().toLocaleString()}.</p>
-        <p>If you did not make this change, please reset your password right away.</p>`,
-        });
+	const subject = "Your profile was updated";
+	const msg = `<p>Your ${what} on Cinema E-Booking was changed on ${new Date().toLocaleString()}.</p>
+        <p>If you did not make this change, please reset your password right away.</p>`;
+
+	send(fromEmail, toEmail, subject, msg);
 }
