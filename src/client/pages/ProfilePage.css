@@ -91,3 +91,9 @@
         transform: translateY(0);
     }
 }
+
+.payment-mode-tabs,
+.new-card-form {
+	position: relative;
+	z-index: 5;
+}
