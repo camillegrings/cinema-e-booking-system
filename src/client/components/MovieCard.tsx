@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Movie } from "../types/movie.js";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.js";
@@ -12,6 +12,12 @@ interface Props {
 export const MovieCard: React.FC<Props> = ({ movie, toggleFavoriteCallback }) => {
     const { isAuthenticated, token } = useAuth();
     const [isFavorite, setIsFavorite] = useState(movie.is_favorite);
+
+    useEffect(() => {
+        if (movie.is_favorite !== isFavorite) {
+            setIsFavorite(movie.is_favorite)
+        }
+    }, [movie])
 
     function requestFavoriteMovie(method: 'POST' | 'DELETE') {
         fetch(`http://localhost:3000/movies/favorites/${movie.id}`, {

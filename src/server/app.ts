@@ -8,6 +8,7 @@ import homeRoutes from "./routes/home.js";
 import movieRoutes from "./routes/movie.js";
 import showroomsRoutes from "./routes/showrooms.js";
 import showtimesRoutes from "./routes/showtimes.js";
+import recommendationsRoutes from "./routes/recommendations.js";
 
 const NAMESPACE = "Server";
 const router = express();
@@ -55,6 +56,7 @@ router.use("/movies", movieRoutes);
 router.use("/users", userRoutes);
 router.use("/showrooms", showroomsRoutes);
 router.use("/showtimes", showtimesRoutes);
+router.use("/recommendations", recommendationsRoutes);
 
 // Error handling
 router.use((req, res, next) => {
