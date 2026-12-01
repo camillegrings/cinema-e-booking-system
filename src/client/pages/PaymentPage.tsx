@@ -67,6 +67,7 @@ export const PaymentPage: React.FC = () => {
 	const [paymentError, setPaymentError] = useState<string>("");
 	const [isProcessing, setIsProcessing] = useState<boolean>(false);
 	const [bookingReference, setBookingReference] = useState<string>("");
+	const [saveCardToAccount, setSaveCardToAccount] = useState<boolean>(false);
 
 	// If user logged in -> return saved cards
 	useEffect(() => {
@@ -79,14 +80,14 @@ export const PaymentPage: React.FC = () => {
 			.then((cards: SavedCard[]) => {
 				if (Array.isArray(cards) && cards.length > 0) {
 					setSavedCards(cards);
-					setSelectedCardId(cards[0].id);
+					setSelectedCardId((prev) => prev ?? cards[0]!.id);
 					setPaymentMode("SAVED");
 				}
 			})
 			.catch(() => {
-				// Keep default NEW card mode if fetch fails or user has no cards
+				// Keep default NEW card mode
 			});
-	}, [user, token]);
+	}, [user?.id, token]);
 
 	const parseDate = (dateStr: string) => {
 		const normalized = dateStr.includes("T")
@@ -133,7 +134,7 @@ export const PaymentPage: React.FC = () => {
 	};
 
 
-	const handleCompletePayment = (e: React.FormEvent) => {
+	const handleCompletePayment = async (e: React.FormEvent) => {
 		e.preventDefault();
 		setPaymentError('');
 
@@ -143,378 +144,420 @@ export const PaymentPage: React.FC = () => {
 		}
 
 		if (paymentMode === 'NEW') {
-			if (!newCard.name.trim() ||
-				newCard.cardNumber.replace(/\s/g, '').length < 13 ||
+			const cleanDigits = newCard.cardNumber.replace(/\s+/g, '');
+			if (
+				!newCard.name.trim() ||
+				cleanDigits.length < 13 ||
 				!newCard.exp.trim() ||
-				newCard.cvv.length < 3) {
-				setPaymentError('Please fill out all card details accurately.');
+				newCard.cvv.trim().length < 3
+			) {
+				setPaymentError('Please fill out all new card details accurately.');
 				return;
 			}
 		}
 
-		const book_id = `BK-${Math.floor(100000 + Math.random() * 900000)}`;
+		setIsProcessing(true);
 
-		const completeForm = {
-			booking_number: book_id,
-			movie_title: order.movieTitle,
-			showroom_name: order.showroom,
-			show_time: order.showTime,
-			selected_seats: order.selectedSeats,
-			tickets: order.tickets,
-			total_amount: order.subtotal,
-			booking_date: new Date().toISOString(),
-			status: 'CONFIRMED',
-			confirmation_email: email
+		const payload = {
+			order: {
+				customerId: user?.id,
+				userId: user?.id,
+				email,
+				showtimeId: order.showtimeId,
+				seatIds: order.selectedSeats,
+				tickets: order.tickets
+			},
+			payment: {
+				method: paymentMode,
+				savedCardId: paymentMode === 'SAVED' ? selectedCardId : undefined,
+				lastFour: paymentMode === 'NEW' ? newCard.cardNumber.replace(/\s+/g, '').slice(-4) : undefined
+			}
 		};
 
-		// Save the data to a local storage by userId so that User Profiles can load it
-		const storage_key = `user_bookings_${user?.id || email}`;
-		const existingRaw = localStorage.getItem(storage_key);
-		const existingList = existingRaw ? JSON.parse(existingRaw) : [];
-		localStorage.setItem(storage_key, JSON.stringify([completeForm, ...existingList]));
+		try {
+			const res = await fetch('http://localhost:3000/bookings/checkout', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					...(token ? { Authorization: `Bearer ${token}` } : {})
+				},
+				body: JSON.stringify(payload)
+			});
 
-		setBookingReference(book_id);
-		setStep('CONFIRMED');
+			const data = await res.json();
 
-		// Clean up temporary session data
-    sessionStorage.removeItem('current_checkout_order');
-    sessionStorage.removeItem(`booking_tickets_${order.showtimeId}`);
-    sessionStorage.removeItem(`booking_seats_${order.showtimeId}`);
-		
+			if (!res.ok) {
+				setPaymentError(data.message || 'Checkout failed. Please try again.');
+				setIsProcessing(false);
+				return;
+			}
+
+			const confirmedRef = data.bookingNumber;
+
+			const storageKey = `user_bookings_${user?.id || email}`;
+			const existingRaw = localStorage.getItem(storageKey);
+			const existingList = existingRaw ? JSON.parse(existingRaw) : [];
+			localStorage.setItem(
+				storageKey,
+				JSON.stringify([
+					{
+						booking_number: confirmedRef,
+						movie_title: order.movieTitle,
+						showroom_name: order.showroom,
+						show_time: order.showTime,
+						selected_seats: order.selectedSeats,
+						tickets: order.tickets,
+						total_amount: order.subtotal,
+						booking_date: new Date().toISOString(),
+						status: 'CONFIRMED'
+					},
+					...existingList
+				])
+			);
+
+			setBookingReference(confirmedRef);
+			setIsProcessing(false);
+			setStep('CONFIRMED');
+
+			sessionStorage.removeItem('current_checkout_order');
+			sessionStorage.removeItem(`booking_tickets_${order.showtimeId}`);
+			sessionStorage.removeItem(`booking_seats_${order.showtimeId}`);
+		} catch {
+			setPaymentError('Unable to reach booking server. Please verify the backend is running.');
+			setIsProcessing(false);
+		}
 	};
+			return (
+				<div className='payment-page-container'>
+					<Header />
 
-
-	return (
-		<div className='payment-page-container'>
-			<Header />
-
-			<main className='payment-main-wrapper'>
-				{step === "CONFIRMED" ? (
-					<section className='payment-card confirmation-box'>
-						<div className='confirm-icon'>✓</div>
-						<h2>Booking Confirmed!</h2>
-						<p className='confirm-subtitle'>
-							Your confirmation and e-tickets have been sent to{" "}
-							<strong>{email}</strong>.
-						</p>
-
-						<div className='confirm-receipt'>
-							<div className='receipt-row'>
-								<span>Booking Reference:</span>
-								<strong>{bookingReference}</strong>
-							</div>
-							<div className='receipt-row'>
-								<span>Movie:</span>
-								<strong>{order.movieTitle}</strong>
-							</div>
-							<div className='receipt-row'>
-								<span>Showroom & Time:</span>
-								<strong>
-									{order.showroom} • {formattedDate} at {formattedTime}
-								</strong>
-							</div>
-							<div className='receipt-row'>
-								<span>Seats:</span>
-								<strong>{order.selectedSeats.join(", ")}</strong>
-							</div>
-							<div className='receipt-row total'>
-								<span>Amount Paid (Pre-Tax Subtotal):</span>
-								<strong>${order.subtotal.toFixed(2)}</strong>
-							</div>
-						</div>
-						<button
-							className='primary-action-btn'
-							onClick={() => navigate("/")}
-						>
-							Return to Home
-						</button>
-					</section>
-				) : (
-					<div className='checkout-grid'>
-						<section className='payment-card order-summary-card'>
-							<h2 className='card-heading'>Order Summary</h2>
-
-							<div className='summary-movie-block'>
-								<h3 className='summary-movie-title'>{order.movieTitle}</h3>
-								<p className='summary-meta'>{order.showroom}</p>
-								<p className='summary-meta'>
-									{formattedDate} at {formattedTime}
+					<main className='payment-main-wrapper'>
+						{step === "CONFIRMED" ? (
+							<section className='payment-card confirmation-box'>
+								<div className='confirm-icon'>✓</div>
+								<h2>Booking Confirmed!</h2>
+								<p className='confirm-subtitle'>
+									Your confirmation and e-tickets have been sent to{" "}
+									<strong>{email}</strong>.
 								</p>
-							</div>
 
-							<div className='summary-divider' />
-
-							<div className='summary-detail-group'>
-								<span className='detail-label'>Selected Seats</span>
-								<div className='seat-pills-list'>
-									{order.selectedSeats.map((seat) => (
-										<span key={seat} className='seat-pill'>
-											{seat}
-										</span>
-									))}
+								<div className='confirm-receipt'>
+									<div className='receipt-row'>
+										<span>Booking Reference:</span>
+										<strong>{bookingReference}</strong>
+									</div>
+									<div className='receipt-row'>
+										<span>Movie:</span>
+										<strong>{order.movieTitle}</strong>
+									</div>
+									<div className='receipt-row'>
+										<span>Showroom & Time:</span>
+										<strong>
+											{order.showroom} • {formattedDate} at {formattedTime}
+										</strong>
+									</div>
+									<div className='receipt-row'>
+										<span>Seats:</span>
+										<strong>{order.selectedSeats.join(", ")}</strong>
+									</div>
+									<div className='receipt-row total'>
+										<span>Amount Paid (Pre-Tax Subtotal):</span>
+										<strong>${order.subtotal.toFixed(2)}</strong>
+									</div>
 								</div>
-							</div>
-
-							<div className='summary-divider' />
-
-							<div className='summary-detail-group'>
-								<span className='detail-label'>Itemized Tickets</span>
-								<div className='itemized-list'>
-									{order.tickets.adult > 0 && (
-										<div className='item-row'>
-											<span>
-												Adult × {order.tickets.adult} ($
-												{prices.adult.toFixed(2)} ea)
-											</span>
-											<span>
-												${(order.tickets.adult * prices.adult).toFixed(2)}
-											</span>
-										</div>
-									)}
-									{order.tickets.senior > 0 && (
-										<div className='item-row'>
-											<span>
-												Senior × {order.tickets.senior} ($
-												{prices.senior.toFixed(2)} ea)
-											</span>
-											<span>
-												${(order.tickets.senior * prices.senior).toFixed(2)}
-											</span>
-										</div>
-									)}
-									{order.tickets.child > 0 && (
-										<div className='item-row'>
-											<span>
-												Child × {order.tickets.child} ($
-												{prices.child.toFixed(2)} ea)
-											</span>
-											<span>
-												${(order.tickets.child * prices.child).toFixed(2)}
-											</span>
-										</div>
-									)}
-								</div>
-							</div>
-							<div className='summary-divider' />
-
-							<div className='subtotal-row'>
-								<span>Subtotal (Before Tax)</span>
-								<span className='subtotal-amount'>
-									${order.subtotal.toFixed(2)}
-								</span>
-							</div>
-						</section>
-						<div className='checkout-right-column'>
-							{step === "SUMMARY" ? (
-								<form
-									className='payment-card'
-									onSubmit={handleProceedToPayment}
+								<button
+									className='primary-action-btn'
+									onClick={() => navigate("/")}
 								>
-									<h2 className='card-heading'>Confirm Contact Email</h2>
-									<p className='card-subtext'>
-										We will send your digital tickets and receipt to this
-										address.
-									</p>
+									Return to Home
+								</button>
+							</section>
+						) : (
+							<div className='checkout-grid'>
+								<section className='payment-card order-summary-card'>
+									<h2 className='card-heading'>Order Summary</h2>
 
-									<div className='form-group'>
-										<label htmlFor='confirm-email'>Email Address</label>
-										<input
-											id='confirm-email'
-											type='email'
-											value={email}
-											onChange={(e) => setEmail(e.target.value)}
-											placeholder='Enter your email address'
-											required
-										/>
-										{emailError && (
-											<span className='field-error'>{emailError}</span>
-										)}
+									<div className='summary-movie-block'>
+										<h3 className='summary-movie-title'>{order.movieTitle}</h3>
+										<p className='summary-meta'>{order.showroom}</p>
+										<p className='summary-meta'>
+											{formattedDate} at {formattedTime}
+										</p>
 									</div>
 
-									<div className='button-row'>
-										<button
-											type='button'
-											className='secondary-action-btn'
-											onClick={() => navigate(-1)}
-										>
-											← Back to Seats
-										</button>
-										<button type='submit' className='primary-action-btn'>
-											Proceed to Payment →
-										</button>
-									</div>
-								</form>
-							) : (
-								<form
-									className='payment-card'
-									onSubmit={handleCompletePayment}
-									noValidate
-								>
-									<div className='payment-header-row'>
-										<h2 className='card-heading'>Payment Details</h2>
-										<button
-											type='button'
-											className='link-edit-btn'
-											onClick={() => setStep("SUMMARY")}
-										>
-											Edit Email ({email})
-										</button>
-									</div>
-									<div className='payment-mode-tabs'>
-										{savedCards.length > 0 && (
-											<button
-												type='button'
-												className={`mode-tab ${paymentMode === "SAVED" ? "active" : ""}`}
-												onClick={() => setPaymentMode("SAVED")}
-											>
-												Saved Cards ({savedCards.length})
-											</button>
-										)}
-										<button
-											type='button'
-											className={`mode-tab ${paymentMode === "NEW" ? "active" : ""}`}
-											onClick={() => setPaymentMode("NEW")}
-										>
-											+ New Credit / Debit Card
-										</button>
-									</div>
+									<div className='summary-divider' />
 
-									{paymentError && (
-										<div className='error-alert'>{paymentError}</div>
-									)}
-
-									{paymentMode === "SAVED" && savedCards.length > 0 ? (
-										<div className='saved-cards-list'>
-											{savedCards.map((card) => (
-												<label
-													key={card.id}
-													className={`saved-card-option ${selectedCardId === card.id ? "selected" : ""}`}
-												>
-													<input
-														type='radio'
-														name='savedCard'
-														checked={selectedCardId === card.id}
-														onChange={() => setSelectedCardId(card.id)}
-													/>
-													<div className='saved-card-info'>
-														<span className='card-number-mask'>
-															•••• •••• •••• {card.four_digits}
-														</span>
-														<span className='card-holder-meta'>
-															{card.name} • Expires {card.exp_date?.slice(0, 7)}
-														</span>
-													</div>
-												</label>
+									<div className='summary-detail-group'>
+										<span className='detail-label'>Selected Seats</span>
+										<div className='seat-pills-list'>
+											{order.selectedSeats.map((seat) => (
+												<span key={seat} className='seat-pill'>
+													{seat}
+												</span>
 											))}
 										</div>
-									) : (
-										<div className='new-card-form'>
-											<div className='form-group'>
-												<label>Cardholder Name</label>
-												<input
-													type='text'
-													placeholder='Jane Doe'
-													value={newCard.name}
-													onChange={(e) =>
-														setNewCard({ ...newCard, name: e.target.value })
-													}
-													required
-												/>
-											</div>
-
-											<div className='form-group'>
-												<label>Card Number</label>
-												<input
-													type='text'
-													maxLength={19}
-													placeholder='4111 2222 3333 4444'
-													value={newCard.cardNumber}
-													onChange={(e) =>
-														setNewCard({
-															...newCard,
-															cardNumber: e.target.value,
-														})
-													}
-													required
-												/>
-											</div>
-
-											<div className='form-split-row'>
-												<div className='form-group'>
-													<label>Expiration (MM/YY)</label>
-													<input
-														type='text'
-														maxLength={5}
-														placeholder='12/29'
-														value={newCard.exp}
-														onChange={(e) =>
-															setNewCard({ ...newCard, exp: e.target.value })
-														}
-														required
-													/>
-												</div>
-
-												<div className='form-group'>
-													<label>CVV</label>
-													<input
-														type='password'
-														maxLength={4}
-														placeholder='123'
-														value={newCard.cvv}
-														onChange={(e) =>
-															setNewCard({ ...newCard, cvv: e.target.value })
-														}
-														required
-													/>
-												</div>
-
-												<div className='form-group'>
-													<label>Zipcode</label>
-													<input
-														type='text'
-														maxLength={10}
-														placeholder='30601'
-														value={newCard.zipCode}
-														onChange={(e) =>
-															setNewCard({
-																...newCard,
-																zipCode: e.target.value,
-															})
-														}
-														required
-													/>
-												</div>
-											</div>
-										</div>
-									)}
-
-									<div className='button-row'>
-										<button
-											type='button'
-											className='secondary-action-btn'
-											onClick={() => setStep("SUMMARY")}
-											disabled={isProcessing}
-										>
-											← Back
-										</button>
-										<button
-											type='submit'
-											className='primary-action-btn'
-											disabled={isProcessing}
-										>
-											{isProcessing
-												? "Processing Payment..."
-												: `Pay $${order.subtotal.toFixed(2)}`}
-										</button>
 									</div>
-								</form>
-							)}
-						</div>
-					</div>
-				)}
-			</main>
-		</div>
-	);
-};
 
-export default PaymentPage;
+									<div className='summary-divider' />
+
+									<div className='summary-detail-group'>
+										<span className='detail-label'>Itemized Tickets</span>
+										<div className='itemized-list'>
+											{order.tickets.adult > 0 && (
+												<div className='item-row'>
+													<span>
+														Adult × {order.tickets.adult} ($
+														{prices.adult.toFixed(2)} ea)
+													</span>
+													<span>
+														${(order.tickets.adult * prices.adult).toFixed(2)}
+													</span>
+												</div>
+											)}
+											{order.tickets.senior > 0 && (
+												<div className='item-row'>
+													<span>
+														Senior × {order.tickets.senior} ($
+														{prices.senior.toFixed(2)} ea)
+													</span>
+													<span>
+														${(order.tickets.senior * prices.senior).toFixed(2)}
+													</span>
+												</div>
+											)}
+											{order.tickets.child > 0 && (
+												<div className='item-row'>
+													<span>
+														Child × {order.tickets.child} ($
+														{prices.child.toFixed(2)} ea)
+													</span>
+													<span>
+														${(order.tickets.child * prices.child).toFixed(2)}
+													</span>
+												</div>
+											)}
+										</div>
+									</div>
+									<div className='summary-divider' />
+
+									<div className='subtotal-row'>
+										<span>Subtotal (Before Tax)</span>
+										<span className='subtotal-amount'>
+											${order.subtotal.toFixed(2)}
+										</span>
+									</div>
+								</section>
+								<div className='checkout-right-column'>
+									{step === "SUMMARY" ? (
+										<form
+											className='payment-card'
+											onSubmit={handleProceedToPayment}
+										>
+											<h2 className='card-heading'>Confirm Contact Email</h2>
+											<p className='card-subtext'>
+												We will send your digital tickets and receipt to this
+												address.
+											</p>
+
+											<div className='form-group'>
+												<label htmlFor='confirm-email'>Email Address</label>
+												<input
+													id='confirm-email'
+													type='email'
+													value={email}
+													onChange={(e) => setEmail(e.target.value)}
+													placeholder='Enter your email address'
+													required
+												/>
+												{emailError && (
+													<span className='field-error'>{emailError}</span>
+												)}
+											</div>
+
+											<div className='button-row'>
+												<button
+													type='button'
+													className='secondary-action-btn'
+													onClick={() => navigate(-1)}
+												>
+													← Back to Seats
+												</button>
+												<button type='submit' className='primary-action-btn'>
+													Proceed to Payment →
+												</button>
+											</div>
+										</form>
+									) : (
+										<form
+											className='payment-card'
+											onSubmit={handleCompletePayment}
+											noValidate
+										>
+											<div className='payment-header-row'>
+												<h2 className='card-heading'>Payment Details</h2>
+												<button
+													type='button'
+													className='link-edit-btn'
+													onClick={() => setStep("SUMMARY")}
+												>
+													Edit Email ({email})
+												</button>
+											</div>
+											<div className='payment-mode-tabs'>
+												{savedCards.length > 0 && (
+													<button
+														type='button'
+														className={`mode-tab ${paymentMode === "SAVED" ? "active" : ""}`}
+														onClick={() => setPaymentMode("SAVED")}
+													>
+														Saved Cards ({savedCards.length})
+													</button>
+												)}
+												<button
+													type='button'
+													className={`mode-tab ${paymentMode === "NEW" ? "active" : ""}`}
+													onClick={() => setPaymentMode("NEW")}
+												>
+													+ New Credit / Debit Card
+												</button>
+											</div>
+
+											{paymentError && (
+												<div className='error-alert'>{paymentError}</div>
+											)}
+
+											{paymentMode === "SAVED" && savedCards.length > 0 ? (
+												<div className='saved-cards-list'>
+													{savedCards.map((card) => (
+														<label
+															key={card.id}
+															className={`saved-card-option ${selectedCardId === card.id ? "selected" : ""}`}
+														>
+															<input
+																type='radio'
+																name='savedCard'
+																checked={selectedCardId === card.id}
+																onChange={() => setSelectedCardId(card.id)}
+															/>
+															<div className='saved-card-info'>
+																<span className='card-number-mask'>
+																	•••• •••• •••• {card.four_digits}
+																</span>
+																<span className='card-holder-meta'>
+																	{card.name} • Expires {card.exp_date?.slice(0, 7)}
+																</span>
+															</div>
+														</label>
+													))}
+												</div>
+											) : (
+												<div className='new-card-form'>
+													<div className='form-group'>
+														<label>Cardholder Name</label>
+														<input
+															type='text'
+															placeholder='Jane Doe'
+															value={newCard.name}
+															onChange={(e) =>
+																setNewCard({ ...newCard, name: e.target.value })
+															}
+															required
+														/>
+													</div>
+
+													<div className='form-group'>
+														<label>Card Number</label>
+														<input
+															type='text'
+															maxLength={19}
+															placeholder='4111 2222 3333 4444'
+															value={newCard.cardNumber}
+															onChange={(e) =>
+																setNewCard({
+																	...newCard,
+																	cardNumber: e.target.value,
+																})
+															}
+															required
+														/>
+													</div>
+
+													<div className='form-split-row'>
+														<div className='form-group'>
+															<label>Expiration (MM/YY)</label>
+															<input
+																type='text'
+																maxLength={5}
+																placeholder='12/29'
+																value={newCard.exp}
+																onChange={(e) =>
+																	setNewCard({ ...newCard, exp: e.target.value })
+																}
+																required
+															/>
+														</div>
+
+														<div className='form-group'>
+															<label>CVV</label>
+															<input
+																type='password'
+																maxLength={4}
+																placeholder='123'
+																value={newCard.cvv}
+																onChange={(e) =>
+																	setNewCard({ ...newCard, cvv: e.target.value })
+																}
+																required
+															/>
+														</div>
+
+														<div className='form-group'>
+															<label>Zipcode</label>
+															<input
+																type='text'
+																maxLength={10}
+																placeholder='30601'
+																value={newCard.zipCode}
+																onChange={(e) =>
+																	setNewCard({
+																		...newCard,
+																		zipCode: e.target.value,
+																	})
+																}
+																required
+															/>
+														</div>
+													</div>
+												</div>
+											)}
+
+											<div className='button-row'>
+												<button
+													type='button'
+													className='secondary-action-btn'
+													onClick={() => setStep("SUMMARY")}
+													disabled={isProcessing}
+												>
+													← Back
+												</button>
+												<button
+													type='submit'
+													className='primary-action-btn'
+													disabled={isProcessing}
+												>
+													{isProcessing
+														? "Processing Payment..."
+														: `Pay $${order.subtotal.toFixed(2)}`}
+												</button>
+											</div>
+										</form>
+									)}
+								</div>
+							</div>
+						)}
+					</main>
+				</div>
+			);
+		};
+
+		export default PaymentPage;
