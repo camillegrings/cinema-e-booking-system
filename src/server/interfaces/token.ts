@@ -1,5 +1,8 @@
 export default interface IToken {
-	email: string;
-	verification_code: string;
-	created_at: Date;
+	id: number;
+	user_id: number;
+	purpose: string;
+	token: string;
+	expires_at: Date;
+	used: boolean;
 }

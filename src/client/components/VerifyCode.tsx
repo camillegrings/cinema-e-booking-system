@@ -28,42 +28,55 @@ export const VerifyCode = () => {
 			}
 
 			// Role-based redirect (Admin vs Customer)
-			navigate('/login');
+			navigate("/login");
 		} catch (err: any) {
 			console.error("Error validating code.", err);
-			setErrorMessage(err.message || "Invalid verification code or server error.");
+			setErrorMessage(
+				err.message || "Invalid verification code or server error.",
+			);
 		}
 	};
+
 	return (
-		<div className="login-container">
+		<div className='login-container'>
 			<Header />
-			<div className="container">
-				<div className="login-card">
-					<h2 className="form-title"> Verify Code </h2>
-					<p className="form-subtitle"> Add the verification code sent to your email. </p>
+			<div className='container'>
+				<div className='login-card'>
+					<h2 className='form-title'> Verify Code </h2>
+					<p className='form-subtitle'>
+						{" "}
+						Add the verification code sent to your email.{" "}
+					</p>
 					{errorMessage && (
-						<div className="error-banner"
-							style={{ color: "#ff4d4d", marginBottom: "1rem", textAlign: "center", fontSize: "0.88rem" }}>
+						<div
+							className='error-banner'
+							style={{
+								color: "#ff4d4d",
+								marginBottom: "1rem",
+								textAlign: "center",
+								fontSize: "0.88rem",
+							}}
+						>
 							{errorMessage}
 						</div>
 					)}
-					<form onSubmit={handleSubmit} method='post' className="login-form">
-						<div className="input-group">
+					<form onSubmit={handleSubmit} method='post' className='login-form'>
+						<div className='input-group'>
 							<label htmlFor='code'>Code</label>
 							<input
-								type="code"
-								name="code"
-								id="code"
-								placeholder="Enter your code"
-								required />
+								type='code'
+								name='code'
+								id='code'
+								placeholder='Enter your code'
+								required
+							/>
 						</div>
-						<button type="submit" className="btn-submit">
+						<button type='submit' className='btn-submit'>
 							Submit
 						</button>
 					</form>
 				</div>
 			</div>
 		</div>
-
 	);
 };

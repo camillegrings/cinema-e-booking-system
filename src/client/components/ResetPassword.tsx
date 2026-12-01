@@ -4,89 +4,109 @@ import "./Form.css";
 import { Header } from "./Header.js";
 
 export const ResetPassword = () => {
-    const navigate = useNavigate();
-    const [errorMessage, setErrorMessage] = useState("");
+	const navigate = useNavigate();
+	const [errorMessage, setErrorMessage] = useState("");
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setErrorMessage("");
+	const handleSubmit = async (e) => {
+		e.preventDefault();
+		setErrorMessage("");
 
-        const formData = new FormData(e.currentTarget);
-        const newPassword = formData.get("newPassword");
-        const confirmPassword = formData.get("confirmPassword");
-        const code = formData.get("code");
+		const formData = new FormData(e.currentTarget);
+		const newPassword = formData.get("newPassword");
+		const confirmPassword = formData.get("confirmPassword");
+		const code = formData.get("code");
 
-        if (newPassword !== confirmPassword) {
-            setErrorMessage("Passwords do not match.");
-            return;
-        }
+		if (newPassword !== confirmPassword) {
+			setErrorMessage("Passwords do not match.");
+			return;
+		}
 
-        try {
-            const res = await fetch("http://localhost:3000/users/resetPassword", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ new_password: newPassword, verification_code: code }),
-            });
+		try {
+			const res = await fetch("http://localhost:3000/users/resetPassword", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					new_password: newPassword,
+					verification_code: code,
+				}),
+			});
 
-            if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
+			const data = await res.json();
 
-            const data = await res.json();
-            navigate("/login");
-        } catch (err) {
-            console.error("Error reseting password.", err);
-            setErrorMessage("Invalid credentials or server error.");
-        }
-    };
+			if (!res.ok) {
+				throw new Error(data.message || `HTTP Error: ${res.status}`);
+			}
 
-    return (
-        <div className="login-container">
-            <Header />
-            <div className="container">
-                <div className="login-card">
-                    <h2 className="form-title"> Reset Password </h2>
-                    <p className="form-subtitle"> Add the verification code sent to your email. </p>
-                    {errorMessage && (
-                        <div className="error-banner"
-                            style={{ color: "#ff4d4d", marginBottom: "1rem", textAlign: "center", fontSize: "0.88rem" }}>
-                            {errorMessage}
-                        </div>
-                    )}
+			navigate("/login");
+		} catch (err: any) {
+			console.error("Error resetting password.", err);
+			setErrorMessage(
+				err.message || "Invalid verification code or server error.",
+			);
+		}
+	};
 
-                    <form onSubmit={handleSubmit} method='post' className="login-form">
-                        <div className="input-group">
-                            <label htmlFor='newPassword'>New Password</label>
-                            <input
-                                type="password"
-                                name="newPassword"
-                                id="newPassword"
-                                placeholder="Enter your new Password"
-                                required />
-                        </div>
-                        <div className="input-group">
-                            <label htmlFor='confirmPassword'> Confirm Password *</label>
-                            <input
-                                type="password"
-                                name="confirmPassword"
-                                id="confirmPassword"
-                                placeholder="Confirm your password"
-                                required />
-                        </div>
-                        <div className="input-group">
-                            <label htmlFor='code'>Verification Code</label>
-                            <input
-                                type="code"
-                                name="code"
-                                id="code"
-                                placeholder="Enter your verification code"
-                                required />
-                        </div>
-                        <button type="submit" className="btn-submit">
-                            Submit
-                        </button>
-                    </form>
-                </div>
-            </div>
-        </div>
+	return (
+		<div className='login-container'>
+			<Header />
+			<div className='container'>
+				<div className='login-card'>
+					<h2 className='form-title'> Reset Password </h2>
+					<p className='form-subtitle'>
+						{" "}
+						Add the verification code sent to your email.{" "}
+					</p>
+					{errorMessage && (
+						<div
+							className='error-banner'
+							style={{
+								color: "#ff4d4d",
+								marginBottom: "1rem",
+								textAlign: "center",
+								fontSize: "0.88rem",
+							}}
+						>
+							{errorMessage}
+						</div>
+					)}
 
-    );
+					<form onSubmit={handleSubmit} method='post' className='login-form'>
+						<div className='input-group'>
+							<label htmlFor='newPassword'>New Password</label>
+							<input
+								type='password'
+								name='newPassword'
+								id='newPassword'
+								placeholder='Enter your new Password'
+								required
+							/>
+						</div>
+						<div className='input-group'>
+							<label htmlFor='confirmPassword'> Confirm Password *</label>
+							<input
+								type='password'
+								name='confirmPassword'
+								id='confirmPassword'
+								placeholder='Confirm your password'
+								required
+							/>
+						</div>
+						<div className='input-group'>
+							<label htmlFor='code'>Verification Code</label>
+							<input
+								type='code'
+								name='code'
+								id='code'
+								placeholder='Enter your verification code'
+								required
+							/>
+						</div>
+						<button type='submit' className='btn-submit'>
+							Submit
+						</button>
+					</form>
+				</div>
+			</div>
+		</div>
+	);
 };
