@@ -317,7 +317,7 @@ VALUES (@fav, 'Fay', 'Favorite', '123-4567', 'ACTIVE', TRUE, TRUE);
 INSERT INTO favorite_movies (customer_id, movie_id)
 VALUES (@fav, 1), (@fav, 2);
 
--- Verified user with 3 payment cards (Cards123!)
+-- Verified user with 3 payment cards, bookings and preferences (Cards123!)
 INSERT INTO users (email, password_hash)
 VALUES ('cards@test.com', '$2b$10$A2R9VKvw58KN7X3xdNFnV.8Pgh6krTjiRZv9bVEsg9/wuxyyLV0y6');
 SET @cards = LAST_INSERT_ID();
@@ -357,3 +357,36 @@ VALUES
 (@cards, 1, AES_ENCRYPT('4111111111111111', 'demo-key'), '1111', 'Carl Cards', '2029-12-01', @b1),
 (@cards, 2, AES_ENCRYPT('4242424242424242', 'demo-key'), '4242', 'Carl Cards', '2029-12-01', @b2),
 (@cards, 3, AES_ENCRYPT('5555555555554444', 'demo-key'), '4444', 'Carl Cards', '2029-12-01', @b3);
+
+INSERT INTO favorite_movies (customer_id, movie_id)
+VALUES (@cards, 1), (@cards, 2);
+
+INSERT INTO preferences (customer_id) VALUES (@cards);
+SET @preference_id = LAST_INSERT_ID();
+
+INSERT INTO preference_categories (preference_id, category) VALUES
+  (@preference_id, 'Action'),
+  (@preference_id, 'Sci-Fi'),
+  (@preference_id, 'Thriller');
+
+INSERT INTO preference_ratings (preference_id, mpaa_rating) VALUES
+  (@preference_id, 'PG-13'),
+  (@preference_id, 'R');
+
+INSERT INTO bookings (booking_number, customer_id, showtime_id, booking_date, status)
+SELECT CONCAT('BK', DATE_FORMAT(NOW(), '%Y%m%d'), LPAD(@cards, 4, '0'), LPAD(t.rn, 2, '0')),
+       @cards,
+       t.showtime_id,
+       DATE_SUB(NOW(), INTERVAL t.rn * 10 DAY),
+       IF(t.rn = 5, 'CANCELLED', 'CONFIRMED')
+  FROM (
+        SELECT x.showtime_id,
+               ROW_NUMBER() OVER (ORDER BY x.movie_id) AS rn
+          FROM (
+                SELECT s.movie_id, MIN(s.id) AS showtime_id
+                  FROM showtimes s
+                 GROUP BY s.movie_id
+               ) x
+         LIMIT 5
+       ) t
+ WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE customer_id = @cards);

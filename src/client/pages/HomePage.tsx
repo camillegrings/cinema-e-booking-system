@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Movie } from "../types/movie.js";
+import { RecommendationItem } from "../types/recommendations.js";
 import { SearchFilterBar } from "../components/SearchFilterBar.js";
 import { MovieCard } from "../components/MovieCard.js";
 import { Header } from "../components/Header.js";
@@ -9,6 +10,7 @@ import "./HomePage.css";
 const HomePage: React.FC = () => {
     const { isAuthenticated, user, token } = useAuth();
     const [movies, setMovies] = useState<Movie[]>([]);
+    const [recommendations, setRecommendations] = useState<RecommendationItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState("");
     const [selectedGenre, setSelectedGenre] = useState("ALL");
@@ -32,7 +34,26 @@ const HomePage: React.FC = () => {
                 console.error("Error fetching movies:", err);
                 setLoading(false);
             });
-    }, []);
+    }, [isAuthenticated]);
+
+    useEffect(() => {
+        if (isAuthenticated) {
+            fetch("http://localhost:3000/recommendations", {
+                headers: { "Authorization": `Bearer ${token}` },
+            })
+                .then((res) => {
+                    if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
+                    return res.json();
+                })
+                .then((data) => {
+                    console.log("Recommendations fetched successfully:", data);
+                    setRecommendations(data)
+                })
+                .catch((err) => {
+                    console.error("Error fetching recommendations:", err);
+                });
+        }
+    }, [isAuthenticated]);
 
     // Filter by search bar input and genre selection safely
     const filteredMovies = movies.filter((movie) => {
@@ -111,11 +132,24 @@ const HomePage: React.FC = () => {
                             </div>
                         )}
                     </section>
+                    {isAuthenticated && (
+                        <section className="movie-section">
+                            <h2 className="section-title coming">You May Also Like...</h2>
+                            {recommendations.length === 0 ? (
+                                <p style={{ color: "#888" }}>No recommendations available.</p>
+                            ) : (
+                                <div className="movie-grid">
+                                    {recommendations.map((recommendations) => (
+                                        <MovieCard key={recommendations.movie.id} movie={recommendations.movie} />
+                                    ))}
+                                </div>
+                            )}
+                        </section>
+                    )}
                 </>
             )}
         </div>
     );
 };
 
-export default HomePage;
 export { HomePage };

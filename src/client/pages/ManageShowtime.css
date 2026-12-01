@@ -114,14 +114,14 @@
 }
 
 /* Movie catalog */
-.movie-grid {
+.schedule-movie-page .movie-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 20px;
     margin-top: 20px;
 }
 
-.movie-card {
+.schedule-movie-page .movie-card {
     display: flex;
     flex-direction: column;
     padding: 0;
@@ -135,19 +135,19 @@
     transition: border-color 0.2s ease, transform 0.2s ease;
 }
 
-.movie-card:hover {
+.schedule-movie-page .movie-card:hover {
     border-color: #c6c9de;
     transform: translateY(-3px);
 }
 
-.movie-card img,
-.movie-card .movie-poster-placeholder {
+.schedule-movie-page .movie-card img,
+.schedule-movie-page .movie-card .movie-poster-placeholder {
     width: 100%;
     height: 210px;
     object-fit: cover;
 }
 
-.movie-poster-placeholder {
+.schedule-movie-page .movie-poster-placeholder {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -156,29 +156,29 @@
     font-size: 0.85rem;
 }
 
-.movie-card-info {
+.schedule-movie-page .movie-card-info {
     padding: 12px 14px;
     flex: 1;
 }
 
-.movie-card-info h4 {
+.schedule-movie-page .movie-card-info h4 {
     margin: 0 0 8px;
     color: white;
     font-size: 1rem;
 }
 
-.movie-card-info p {
+.schedule-movie-page .movie-card-info p {
     margin: 0 0 6px;
     color: #b0b3c6;
     font-size: 0.85rem;
 }
 
-.movie-card-info span {
+.schedule-movie-page .movie-card-info span {
     color: #8f92a1;
     font-size: 0.8rem;
 }
 
-.movie-card-action {
+.schedule-movie-page .movie-card-action {
     display: block;
     padding: 10px 14px;
     border-top: 1px solid rgba(255, 255, 255, 0.1);
@@ -188,7 +188,7 @@
     text-align: center;
 }
 
-.catalog-message {
+.schedule-movie-page .catalog-message {
     padding: 30px 15px;
     color: #b0b3c6;
     text-align: center;
