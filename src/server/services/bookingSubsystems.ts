@@ -63,11 +63,8 @@ export async function runInTransaction<T>(
 		await Query<ResultSetHeader>(connection, "COMMIT", false);
 		return result;
 	} catch (err) {
-		try {
-			await Query<ResultSetHeader>(connection, "ROLLBACK", false);
-		} catch {
-			// Ignore rollback errors if connection already closed
-		}
+		await Query<ResultSetHeader>(connection, "ROLLBACK", false);
+
 		throw err;
 	} finally {
 		connection.end();
@@ -213,53 +210,6 @@ export class SeatService {
 		}
 
 		return resolved;
-	}
-
-	async verifyAndHoldSeats(
-		showtimeId: number,
-		seatIds: Array<string | number>,
-	): Promise<{ holdSessionId: string; seats: ResolvedSeat[] }> {
-		return runInTransaction(async (connection) => {
-			// Release any expired holds on this showtime first
-			await Query<ResultSetHeader>(
-				connection,
-				`UPDATE show_seats
-                 SET status = 'AVAILABLE', hold_session_id = NULL, hold_expires_at = NULL
-                 WHERE showtime_id = ${mysql.escape(showtimeId)}
-                   AND status = 'HELD'
-                   AND hold_expires_at <= NOW()`,
-				false,
-			);
-
-			const seats = await this.resolveShowSeats(
-				connection,
-				showtimeId,
-				seatIds,
-				true,
-			);
-
-			const unavailable = seats.find((s) => s.status !== "AVAILABLE");
-			if (unavailable) {
-				throw new Error(`Seat ${unavailable.label} is no longer available.`);
-			}
-
-			const holdSessionId = `HOLD-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-			for (const seat of seats) {
-				await Query<ResultSetHeader>(
-					connection,
-					`UPDATE show_seats
-                     SET status = 'HELD',
-                         hold_session_id = ${mysql.escape(holdSessionId)},
-                         hold_expires_at = DATE_ADD(NOW(), INTERVAL 10 MINUTE)
-                     WHERE id = ${mysql.escape(seat.showSeatId)}
-                       AND showtime_id = ${mysql.escape(showtimeId)}`,
-					false,
-				);
-			}
-
-			return { holdSessionId, seats };
-		});
 	}
 
 	async markSeatsBooked(

@@ -1,6 +1,6 @@
 import express from "express";
 import controller from "../controllers/movie.js";
-import { extractJWT, optionalAuth } from '../middleware/extractJWT.js'
+import { extractJWT, optionalAuth } from "../middleware/extractJWT.js";
 
 const router = express.Router();
 

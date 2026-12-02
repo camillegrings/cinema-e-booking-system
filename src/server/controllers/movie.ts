@@ -1,8 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import logging from "../db/logging.js";
 import { Connect, Query } from "../db/db.js";
-import { Movie } from "../../client/types/movie.js";
-import IMySQLResult from "../interfaces/result.js";
 import { QueryResult, ResultSetHeader, RowDataPacket, format } from "mysql2";
 
 const NAMESPACE = "Movie";

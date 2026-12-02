@@ -13,14 +13,6 @@ import ICustomer from "../interfaces/customer.js";
 
 const NAMESPACE = "User";
 
-const validateToken = (req: Request, res: Response, next: NextFunction) => {
-	logging.info(NAMESPACE, "Token validated, user authorized.");
-
-	return res.status(200).json({
-		message: "User validated",
-	});
-};
-
 async function sendVerificationCode(
 	toEmail: string,
 	verificationCode: string,
@@ -176,11 +168,11 @@ const verifyEmail = (req: Request, res: Response, next: NextFunction) => {
 					});
 				}
 
-				// if (!(token[0]?.expires_at < new Date(new Date()))) {
-				// 	return res.status(401).json({
-				// 		message: "Verification code has already expired.",
-				// 	});
-				// }
+				if (new Date() > token[0]?.expires_at) {
+					return res.status(401).json({
+						message: "Verification code has already expired.",
+					});
+				}
 
 				let query = `SELECT * FROM users WHERE id = "${token[0]?.user_id}" LIMIT 1`;
 				Query<IUser[]>(connection, query, false)
@@ -254,11 +246,11 @@ const resetPassword = (req: Request, res: Response, next: NextFunction) => {
 					});
 				}
 
-				// if (!(token[0]?.expires_at < new Date(new Date()))) {
-				// 	return res.status(401).json({
-				// 		message: "Verification code has already expired.",
-				// 	});
-				// }
+				if (new Date() > token[0]?.expires_at) {
+					return res.status(401).json({
+						message: "Verification code has already expired.",
+					});
+				}
 
 				let query = `SELECT * FROM users WHERE id = "${token[0]?.user_id}" LIMIT 1`;
 				Query<IUser[]>(connection, query, false)
@@ -457,42 +449,9 @@ const login = (req: Request, res: Response, next: NextFunction) => {
 	});
 };
 
-const getAllUsers = (req: Request, res: Response, next: NextFunction) => {
-	let query = `SELECT id FROM users`;
-
-	Connect()
-		.then((connection) => {
-			Query<IUser[]>(connection, query)
-				.then((users) => {
-					return res.status(200).json({
-						users,
-						count: users.length,
-					});
-				})
-				.catch((error) => {
-					logging.error(NAMESPACE, error.message, error);
-
-					return res.status(500).json({
-						message: error.message,
-						error,
-					});
-				});
-		})
-		.catch((error) => {
-			logging.error(NAMESPACE, error.message, error);
-
-			return res.status(500).json({
-				message: error.message,
-				error,
-			});
-		});
-};
-
 export default {
-	validateToken,
 	register,
 	login,
-	getAllUsers,
 	verifyEmail,
 	requestVerificationCode,
 	requestResetPasswordCode,
