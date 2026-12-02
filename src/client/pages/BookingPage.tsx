@@ -157,7 +157,7 @@ export const BookingPage: React.FC = () => {
 				console.error("Error fetching seats:", err);
 				setLoading(false);
 			});
-	});
+	}, [id]);
 
 	// Stepper Counter
 	const handleTicketChange = (category: keyof ITickets, delta: number) => {
