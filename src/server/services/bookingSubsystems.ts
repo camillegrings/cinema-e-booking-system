@@ -12,7 +12,7 @@ export interface OrderInput {
     userId?: number;
     email: string;
     showtimeId: number;
-    seatIds: string[];
+    seatIds: Array<string | number>;
     tickets: TicketCounts;
 }
 
@@ -31,6 +31,12 @@ export interface ShowtimeDetails {
     showroomId: number;
     showroomName: string;
     showTime: string;
+}
+
+export interface ResolvedSeat {
+    showSeatId: number;
+    label: string;
+    status: string;
 }
 
 export class ShowtimeService {
@@ -76,42 +82,84 @@ export class ShowtimeService {
 }
 
 export class SeatService {
-    async verifyAndHoldSeats(showtimeId: number, seatIds: string[]): Promise<boolean> {
-        if (!seatIds || seatIds.length === 0) return false;
+    async resolveShowSeats(
+        connection: mysql.Connection,
+        showtimeId: number,
+        seatIds: Array<string | number>
+    ): Promise<ResolvedSeat[]> {
+        const resolved: ResolvedSeat[] = [];
 
-        const parsedSeats = seatIds.map((label) => ({
-            rowLabel: label.charAt(0).toUpperCase(),
-            seatNumber: Number(label.slice(1))
-        }));
+        for (const rawSeat of seatIds) {
+            const seatStr = String(rawSeat).trim();
+            let checkSql: string;
 
-        const connection = await Connect();
-        try {
-            for (const seat of parsedSeats) {
-                const checkSql = `
-                    SELECT ss.id, ss.status
+            if (/^\d+$/.test(seatStr)) {
+                const numericId = Number(seatStr);
+                checkSql = `
+                    SELECT ss.id AS showSeatId, CONCAT(s.row_label, s.seat_number) AS label, ss.status
                     FROM show_seats ss
                     INNER JOIN seats s ON ss.seat_id = s.id
                     WHERE ss.showtime_id = ${mysql.escape(showtimeId)}
-                      AND s.row_label = ${mysql.escape(seat.rowLabel)}
-                      AND s.seat_number = ${mysql.escape(seat.seatNumber)}
+                      AND (ss.id = ${mysql.escape(numericId)} OR ss.seat_id = ${mysql.escape(numericId)})
                     LIMIT 1
                 `;
-
-                const rows = await Query<RowDataPacket[]>(connection, checkSql, false);
-                const seatRow = rows?.[0];
-                if (!seatRow || seatRow.status !== 'AVAILABLE') {
-                    return false;
+            } else {
+                const match = seatStr.match(/^([A-Za-z]+)(\d+)$/);
+                if (!match) {
+                    throw new Error(`Invalid seat identifier format: "${seatStr}"`);
                 }
+                const rowLabel = match[1]!.toUpperCase();
+                const seatNumber = Number(match[2]);
+
+                checkSql = `
+                    SELECT ss.id AS showSeatId, CONCAT(s.row_label, s.seat_number) AS label, ss.status
+                    FROM show_seats ss
+                    INNER JOIN seats s ON ss.seat_id = s.id
+                    WHERE ss.showtime_id = ${mysql.escape(showtimeId)}
+                      AND s.row_label = ${mysql.escape(rowLabel)}
+                      AND s.seat_number = ${mysql.escape(seatNumber)}
+                    LIMIT 1
+                `;
             }
 
-            for (const seat of parsedSeats) {
+            const rows = await Query<RowDataPacket[]>(connection, checkSql, false);
+            const row = rows?.[0];
+
+            if (!row) {
+                throw new Error(`Seat "${seatStr}" does not exist for showtime #${showtimeId}.`);
+            }
+
+            resolved.push({
+                showSeatId: Number(row.showSeatId),
+                label: String(row.label),
+                status: String(row.status)
+            });
+        }
+
+        return resolved;
+    }
+
+    async verifyAndHoldSeats(showtimeId: number, seatIds: Array<string | number>): Promise<boolean> {
+        if (!seatIds || seatIds.length === 0) return false;
+
+        const connection = await Connect();
+        try {
+            const seats = await this.resolveShowSeats(connection, showtimeId, seatIds);
+
+            if (seats.some((s) => s.status !== 'AVAILABLE')) {
+                return false;
+            }
+
+            const holdSessionId = `HOLD-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+
+            for (const seat of seats) {
                 const holdSql = `
-                    UPDATE show_seats ss
-                    INNER JOIN seats s ON ss.seat_id = s.id
-                    SET ss.status = 'HELD'
-                    WHERE ss.showtime_id = ${mysql.escape(showtimeId)}
-                      AND s.row_label = ${mysql.escape(seat.rowLabel)}
-                      AND s.seat_number = ${mysql.escape(seat.seatNumber)}
+                    UPDATE show_seats
+                    SET status = 'HELD',
+                        hold_session_id = ${mysql.escape(holdSessionId)},
+                        hold_expires_at = DATE_ADD(NOW(), INTERVAL 10 MINUTE)
+                    WHERE id = ${mysql.escape(seat.showSeatId)}
+                      AND showtime_id = ${mysql.escape(showtimeId)}
                 `;
                 await Query<ResultSetHeader>(connection, holdSql, false);
             }
@@ -122,42 +170,48 @@ export class SeatService {
         }
     }
 
-    async markSeatsBooked(showtimeId: number, seatIds: string[]): Promise<void> {
+    async markSeatsBooked(showtimeId: number, seatIds: Array<string | number>): Promise<ResolvedSeat[]> {
         const connection = await Connect();
         try {
-            for (const label of seatIds) {
-                const rowLabel = label.charAt(0).toUpperCase();
-                const seatNumber = Number(label.slice(1));
+            const seats = await this.resolveShowSeats(connection, showtimeId, seatIds);
 
+            for (const seat of seats) {
+                if (seat.status === 'BOOKED' || seat.status === 'UNAVAILABLE') {
+                    throw new Error(`Seat ${seat.label} is no longer available.`);
+                }
+            }
+
+            for (const seat of seats) {
                 const sql = `
-                    UPDATE show_seats ss
-                    INNER JOIN seats s ON ss.seat_id = s.id
-                    SET ss.status = 'BOOKED'
-                    WHERE ss.showtime_id = ${mysql.escape(showtimeId)}
-                      AND s.row_label = ${mysql.escape(rowLabel)}
-                      AND s.seat_number = ${mysql.escape(seatNumber)}
+                    UPDATE show_seats
+                    SET status = 'BOOKED',
+                        hold_session_id = NULL,
+                        hold_expires_at = NULL
+                    WHERE id = ${mysql.escape(seat.showSeatId)}
+                      AND showtime_id = ${mysql.escape(showtimeId)}
                 `;
                 await Query<ResultSetHeader>(connection, sql, false);
             }
+
+            return seats;
         } finally {
             connection.end();
         }
     }
 
-    async releaseSeats(showtimeId: number, seatIds: string[]): Promise<void> {
+    async releaseSeatsByShowSeatIds(showtimeId: number, showSeatIds: number[]): Promise<void> {
+        if (!showSeatIds || showSeatIds.length === 0) return;
+
         const connection = await Connect();
         try {
-            for (const label of seatIds) {
-                const rowLabel = label.charAt(0).toUpperCase();
-                const seatNumber = Number(label.slice(1));
-
+            for (const showSeatId of showSeatIds) {
                 const sql = `
-                    UPDATE show_seats ss
-                    INNER JOIN seats s ON ss.seat_id = s.id
-                    SET ss.status = 'AVAILABLE'
-                    WHERE ss.showtime_id = ${mysql.escape(showtimeId)}
-                      AND s.row_label = ${mysql.escape(rowLabel)}
-                      AND s.seat_number = ${mysql.escape(seatNumber)}
+                    UPDATE show_seats
+                    SET status = 'AVAILABLE',
+                        hold_session_id = NULL,
+                        hold_expires_at = NULL
+                    WHERE id = ${mysql.escape(showSeatId)}
+                      AND showtime_id = ${mysql.escape(showtimeId)}
                 `;
                 await Query<ResultSetHeader>(connection, sql, false);
             }
@@ -168,8 +222,8 @@ export class SeatService {
 }
 
 export class PricingService {
-    async calculateSubtotal(tickets: TicketCounts): Promise<number> {
-        const defaultPrices: TicketCounts = {
+    async getUnitPrices(): Promise<TicketCounts> {
+        const prices: TicketCounts = {
             adult: 12.0,
             senior: 10.0,
             child: 8.0
@@ -177,33 +231,48 @@ export class PricingService {
 
         try {
             const connection = await Connect();
-            const rows = await Query<RowDataPacket[]>(
-                connection,
-                `SELECT ticket_type, price FROM ticket_prices`,
-                true
-            );
+            try {
+                await Query<ResultSetHeader>(
+                    connection,
+                    `INSERT IGNORE INTO ticket_prices (ticket_type, price) VALUES ('ADULT', 12.00), ('SENIOR', 10.00), ('CHILD', 8.00)`,
+                    false
+                );
 
-            if (Array.isArray(rows) && rows.length > 0) {
-                rows.forEach((r) => {
-                    const key = String(r.ticket_type).toLowerCase() as keyof TicketCounts;
-                    if (key in defaultPrices) {
-                        defaultPrices[key] = Number(r.price);
-                    }
-                });
+                const rows = await Query<RowDataPacket[]>(
+                    connection,
+                    `SELECT ticket_type, price FROM ticket_prices`,
+                    false
+                );
+
+                if (Array.isArray(rows) && rows.length > 0) {
+                    rows.forEach((r) => {
+                        const key = String(r.ticket_type).toLowerCase() as keyof TicketCounts;
+                        if (key in prices) {
+                            prices[key] = Number(r.price);
+                        }
+                    });
+                }
+            } finally {
+                connection.end();
             }
         } catch {
+            // Fall back to defaults
         }
 
+        return prices;
+    }
+
+    async calculateSubtotal(tickets: TicketCounts): Promise<number> {
+        const prices = await this.getUnitPrices();
         return (
-            tickets.adult * defaultPrices.adult +
-            tickets.senior * defaultPrices.senior +
-            tickets.child * defaultPrices.child
+            tickets.adult * prices.adult +
+            tickets.senior * prices.senior +
+            tickets.child * prices.child
         );
     }
 }
 
 export class BookingService {
-
     async getCustomerBookings(customerId: number) {
         const connection = await Connect();
         try {
@@ -215,9 +284,9 @@ export class BookingService {
                     sr.name AS showroom_name,
                     s.show_time,
                     b.total_amount,
-                    b.created_at AS booking_date,
+                    b.booking_date,
                     b.status,
-                    GROUP_CONCAT(t.seat_label ORDER BY t.seat_label SEPARATOR ',') AS seats,
+                    GROUP_CONCAT(CONCAT(st.row_label, st.seat_number) ORDER BY st.row_label, st.seat_number SEPARATOR ',') AS seats,
                     SUM(CASE WHEN t.ticket_type = 'ADULT' THEN 1 ELSE 0 END) AS adult_count,
                     SUM(CASE WHEN t.ticket_type = 'SENIOR' THEN 1 ELSE 0 END) AS senior_count,
                     SUM(CASE WHEN t.ticket_type = 'CHILD' THEN 1 ELSE 0 END) AS child_count
@@ -226,9 +295,11 @@ export class BookingService {
                 INNER JOIN movies m ON s.movie_id = m.id
                 INNER JOIN showrooms sr ON s.showroom_id = sr.id
                 LEFT JOIN tickets t ON t.booking_id = b.id
+                LEFT JOIN show_seats ss ON t.show_seat_id = ss.id
+                LEFT JOIN seats st ON ss.seat_id = st.id
                 WHERE b.customer_id = ${mysql.escape(customerId)}
                 GROUP BY b.id
-                ORDER BY b.created_at DESC
+                ORDER BY b.booking_date DESC
             `;
 
             const rows = await Query<RowDataPacket[]>(connection, sql, true);
@@ -254,18 +325,20 @@ export class BookingService {
             throw err;
         }
     }
+
     async createBookingRecord(data: {
         customerId?: number;
         userId?: number;
         email: string;
         showtimeId: number;
+        subtotal: number;
         totalAmount: number;
+        paymentCardId?: number;
     }) {
         const bookingNumber = `BK-${Math.floor(100000 + Math.random() * 900000)}`;
         const connection = await Connect();
 
         try {
-            // Fetch user record by ID or email
             const lookupSql = (data.customerId ?? data.userId)
                 ? `SELECT * FROM users WHERE id = ${mysql.escape(data.customerId ?? data.userId)} LIMIT 1`
                 : `SELECT * FROM users WHERE email = ${mysql.escape(data.email)} LIMIT 1`;
@@ -279,7 +352,15 @@ export class BookingService {
 
             const resolvedUserId = Number(userRow.id);
 
-            // Check if this user already has a matching row in `customers`
+            const adminRows = await Query<RowDataPacket[]>(
+                connection,
+                `SELECT user_id FROM admins WHERE user_id = ${mysql.escape(resolvedUserId)} LIMIT 1`,
+                false
+            );
+            if (adminRows && adminRows.length > 0) {
+                throw new Error('Admin accounts cannot book tickets. Please log in with a customer account.');
+            }
+
             const customerRows = await Query<RowDataPacket[]>(
                 connection,
                 `SELECT user_id FROM customers WHERE user_id = ${mysql.escape(resolvedUserId)} LIMIT 1`,
@@ -287,47 +368,34 @@ export class BookingService {
             );
 
             if (!customerRows || customerRows.length === 0) {
-                // Inspect `customers` columns dynamically so all NOT NULL columns get populated
-                const colRows = await Query<RowDataPacket[]>(connection, `SHOW COLUMNS FROM customers`, false);
-                const cols = new Set((colRows || []).map((c) => String(c.Field)));
-
-                const insertCols: string[] = ['user_id'];
-                const insertVals: string[] = [mysql.escape(resolvedUserId)];
-
-                if (cols.has('first_name')) {
-                    insertCols.push('first_name');
-                    insertVals.push(mysql.escape(userRow.first_name || 'Guest'));
-                }
-                if (cols.has('last_name')) {
-                    insertCols.push('last_name');
-                    insertVals.push(mysql.escape(userRow.last_name || 'User'));
-                }
-                if (cols.has('email')) {
-                    insertCols.push('email');
-                    insertVals.push(mysql.escape(userRow.email || data.email));
-                }
-                if (cols.has('phone')) {
-                    insertCols.push('phone');
-                    insertVals.push(mysql.escape(userRow.phone || '000-000-0000'));
-                }
-
                 await Query<ResultSetHeader>(
                     connection,
-                    `INSERT INTO customers (${insertCols.join(', ')}) VALUES (${insertVals.join(', ')})`,
+                    `INSERT INTO customers (user_id, first_name, last_name, phone_number, status, is_verified)
+                     VALUES (${mysql.escape(resolvedUserId)}, 'Customer', 'User', '000-000-0000', 'ACTIVE', TRUE)`,
                     false
                 );
             }
 
-            // Insert booking using verified customer_id (= customers.user_id)
             const sql = `
-                INSERT INTO bookings (booking_number, customer_id, showtime_id, total_amount, status, confirmation_email)
+                INSERT INTO bookings (
+                    booking_number,
+                    customer_id,
+                    showtime_id,
+                    payment_card_id,
+                    confirmation_email,
+                    status,
+                    subtotal,
+                    total_amount
+                )
                 VALUES (
                     ${mysql.escape(bookingNumber)},
                     ${mysql.escape(resolvedUserId)},
                     ${mysql.escape(data.showtimeId)},
-                    ${mysql.escape(data.totalAmount)},
+                    ${mysql.escape(data.paymentCardId || null)},
+                    ${mysql.escape(data.email)},
                     'CONFIRMED',
-                    ${mysql.escape(data.email)}
+                    ${mysql.escape(data.subtotal)},
+                    ${mysql.escape(data.totalAmount)}
                 )
             `;
 
@@ -364,7 +432,7 @@ export class BookingService {
             }
 
             const ticketSql = `
-                SELECT seat_label
+                SELECT show_seat_id
                 FROM tickets
                 WHERE booking_id = ${mysql.escape(bookingId)}
             `;
@@ -375,7 +443,7 @@ export class BookingService {
                 showtimeId: Number(bookingRow.showtimeId),
                 email: bookingRow.email,
                 status: bookingRow.status,
-                seatIds: ticketRows.map((t) => t.seat_label)
+                showSeatIds: ticketRows.map((t) => Number(t.show_seat_id))
             };
         } finally {
             connection.end();
@@ -397,41 +465,43 @@ export class TicketService {
     async generateTickets(
         bookingId: number,
         showtimeId: number,
-        seatIds: string[],
-        tickets: TicketCounts
+        resolvedSeats: ResolvedSeat[],
+        tickets: TicketCounts,
+        unitPrices: TicketCounts
     ) {
-        const tiers: Array<'ADULT' | 'SENIOR' | 'CHILD'> = [
-            ...Array(tickets.adult).fill('ADULT'),
-            ...Array(tickets.senior).fill('SENIOR'),
-            ...Array(tickets.child).fill('CHILD')
+        const tiers: Array<{ type: 'ADULT' | 'SENIOR' | 'CHILD'; price: number }> = [
+            ...Array(tickets.adult).fill({ type: 'ADULT', price: unitPrices.adult }),
+            ...Array(tickets.senior).fill({ type: 'SENIOR', price: unitPrices.senior }),
+            ...Array(tickets.child).fill({ type: 'CHILD', price: unitPrices.child })
         ];
 
         const generated = [];
         const connection = await Connect();
 
         try {
-            for (let i = 0; i < seatIds.length; i++) {
-                const seat = seatIds[i];
-                const ticketType = tiers[i] || 'ADULT';
-                const ticketCode = `TKT-${bookingId}-${i + 1}`;
+            for (let i = 0; i < resolvedSeats.length; i++) {
+                const seat = resolvedSeats[i]!;
+                const tier = tiers[i] || { type: 'ADULT', price: unitPrices.adult };
 
                 const sql = `
-                    INSERT INTO tickets (booking_id, showtime_id, seat_label, ticket_type, ticket_code, status)
+                    INSERT INTO tickets (booking_id, showtime_id, show_seat_id, ticket_type, price)
                     VALUES (
                         ${mysql.escape(bookingId)},
                         ${mysql.escape(showtimeId)},
-                        ${mysql.escape(seat)},
-                        ${mysql.escape(ticketType)},
-                        ${mysql.escape(ticketCode)},
-                        'ACTIVE'
+                        ${mysql.escape(seat.showSeatId)},
+                        ${mysql.escape(tier.type)},
+                        ${mysql.escape(tier.price)}
                     )
                 `;
-                await Query<ResultSetHeader>(connection, sql, false);
+                const res = await Query<ResultSetHeader>(connection, sql, false);
 
                 generated.push({
-                    ticketCode,
-                    seat,
-                    ticketType,
+                    ticketId: res.insertId,
+                    ticketCode: `TKT-${res.insertId}`,
+                    seat: seat.label,
+                    showSeatId: seat.showSeatId,
+                    ticketType: tier.type,
+                    price: tier.price,
                     showtimeId
                 });
             }
@@ -445,8 +515,7 @@ export class TicketService {
     async voidTickets(bookingId: number): Promise<void> {
         const connection = await Connect();
         const sql = `
-            UPDATE tickets
-            SET status = 'VOID'
+            DELETE FROM tickets
             WHERE booking_id = ${mysql.escape(bookingId)}
         `;
         await Query<ResultSetHeader>(connection, sql, true);
@@ -479,7 +548,7 @@ export class BookingFacade {
     private ticketService = new TicketService();
     private emailService = new EmailService();
 
-    async holdSeats(showtimeId: number, seatIds: string[]) {
+    async holdSeats(showtimeId: number, seatIds: Array<string | number>) {
         const showtime = await this.showtimeService.getShowtimeDetails(showtimeId);
         if (!showtime) {
             throw new Error('Showtime not found.');
@@ -519,32 +588,35 @@ export class BookingFacade {
         };
     }
 
-   async checkout(order: OrderInput, payment: PaymentInput) {
+    async checkout(order: OrderInput, payment: PaymentInput) {
         const summary = await this.getSummary(order);
+        const unitPrices = await this.pricingService.getUnitPrices();
 
-        // Create booking record FIRST so seats aren't locked if validation/FK fails
         const booking = await this.bookingService.createBookingRecord({
             customerId: order.customerId,
             userId: order.userId,
             email: order.email,
             showtimeId: order.showtimeId,
-            totalAmount: summary.subtotal
+            subtotal: summary.subtotal,
+            totalAmount: summary.subtotal,
+            paymentCardId: payment.savedCardId
         });
 
-        await this.seatService.markSeatsBooked(order.showtimeId, order.seatIds);
+        const resolvedSeats = await this.seatService.markSeatsBooked(order.showtimeId, order.seatIds);
 
         const generatedTickets = await this.ticketService.generateTickets(
             booking.bookingId,
             order.showtimeId,
-            order.seatIds,
-            order.tickets
+            resolvedSeats,
+            order.tickets,
+            unitPrices
         );
 
         await this.emailService.sendConfirmationEmail(
             order.email,
             booking.bookingNumber,
             summary.movieTitle,
-            order.seatIds,
+            resolvedSeats.map((s) => s.label),
             summary.subtotal
         );
 
@@ -560,7 +632,7 @@ export class BookingFacade {
     async getCustomerBookings(customerId: number) {
         return this.bookingService.getCustomerBookings(customerId);
     }
-    
+
     async cancel(bookingId: number) {
         const booking = await this.bookingService.getBookingById(bookingId);
         if (!booking) {
@@ -568,7 +640,7 @@ export class BookingFacade {
         }
 
         await this.ticketService.voidTickets(bookingId);
-        await this.seatService.releaseSeats(booking.showtimeId, booking.seatIds);
+        await this.seatService.releaseSeatsByShowSeatIds(booking.showtimeId, booking.showSeatIds);
         await this.bookingService.markBookingCancelled(bookingId);
         await this.emailService.sendCancellationEmail(booking.email, bookingId);
 
