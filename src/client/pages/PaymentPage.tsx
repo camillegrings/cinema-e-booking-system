@@ -71,23 +71,37 @@ export const PaymentPage: React.FC = () => {
 
 	// If user logged in -> return saved cards
 	useEffect(() => {
-		if (!user?.id || !token) return;
+		if (!token) return;
 
-		fetch(`http://localhost:3000/users/cards/${user.id}`, {
-			headers: { Authorization: `Bearer ${token}` },
+		fetch("http://localhost:3000/users/profile", {
+			headers: {
+				Authorization: `Bearer ${token}`,
+			},
 		})
-			.then((res) => (res.ok ? res.json() : []))
-			.then((cards: SavedCard[]) => {
-				if (Array.isArray(cards) && cards.length > 0) {
-					setSavedCards(cards);
-					setSelectedCardId((prev) => prev ?? cards[0]!.id);
+			.then(async (res) => {
+				if (!res.ok) return [];
+				const data = await res.json();
+				return Array.isArray(data.cards) ? data.cards : [];
+			})
+			.then((rawCards: any[]) => {
+				const normalized: SavedCard[] = rawCards.map((c, idx) => ({
+					id: Number(c.id),
+					slot: Number(c.slot ?? idx + 1),
+					four_digits: String(c.lastFour ?? c.last_four ?? ""),
+					name: String(c.cardholderName ?? c.cardholder_name ?? "Cardholder"),
+					exp_date: String(c.expirationDate ?? c.expiration_date ?? ""),
+				}));
+
+				if (normalized.length > 0) {
+					setSavedCards(normalized);
+					setSelectedCardId((prev) => prev ?? normalized[0]!.id);
 					setPaymentMode("SAVED");
 				}
 			})
-			.catch(() => {
-				// Keep default NEW card mode
+			.catch((err) => {
+				console.error("Failed to load saved cards:", err);
 			});
-	}, [user?.id, token]);
+	}, [token]);
 
 	const parseDate = (dateStr: string) => {
 		const normalized = dateStr.includes("T")
