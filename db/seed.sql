@@ -245,56 +245,54 @@ VALUES
 
 INSERT INTO showtimes (movie_id, showroom_id, show_time)
 VALUES
-    -- NOVEMBER 15
+    -- DECEMBER 3
 
     -- Showroom 1
-    (6, 1, '2026-11-15 15:00:00'), -- Toy Story 5
-    (1, 1, '2026-11-15 17:00:00'), -- Practical Magic 2
-    (3, 1, '2026-11-15 19:00:00'), -- The Odyssey
+    (6, 1, '2026-12-03 15:00:00'), -- Toy Story 5
+    (1, 1, '2026-12-03 17:00:00'), -- Practical Magic 2
+    (3, 1, '2026-12-03 19:00:00'), -- The Odyssey
 
     -- Showroom 2
-    (7, 2, '2026-11-15 15:00:00'), -- Supergirl
-    (2, 2, '2026-11-15 17:00:00'), -- Spider-Man: Brand New Day
-    (4, 2, '2026-11-15 19:00:00'), -- Hope
+    (7, 2, '2026-12-03 15:00:00'), -- Supergirl
+    (2, 2, '2026-12-03 17:00:00'), -- Spider-Man: Brand New Day
+    (4, 2, '2026-12-03 19:00:00'), -- Hope
 
     -- Showroom 3
-    (5, 3, '2026-11-15 15:00:00'), -- Runner
-    (8, 3, '2026-11-15 17:00:00'), -- The Dog Stars
-    (9, 3, '2026-11-15 19:00:00'), -- PAW Patrol: The Dino Movie
+    (5, 3, '2026-12-03 15:00:00'), -- Runner
+    (8, 3, '2026-12-03 17:00:00'), -- The Dog Stars
+    (9, 3, '2026-12-03 19:00:00'), -- PAW Patrol: The Dino Movie
 
-    -- NOVEMBER 16
+    -- DECEMBER 4
 
     -- Showroom 1
-    (10, 1, '2026-11-16 15:00:00'), -- The End of Oak Street
-    (11, 1, '2026-11-16 17:00:00'), -- Heart of the Beast
-    (12, 1, '2026-11-16 19:00:00'), -- Digger
-    (13, 1, '2026-11-16 21:00:00'), -- Verity
+    (10, 1, '2026-12-04 15:00:00'), -- The End of Oak Street
+    (11, 1, '2026-12-04 17:00:00'), -- Heart of the Beast
+    (12, 1, '2026-12-04 19:00:00'), -- Digger
+    (13, 1, '2026-12-04 21:00:00'), -- Verity
 
     -- Showroom 2
-    (1, 2, '2026-11-16 15:00:00'), -- Practical Magic 2
-    (2, 2, '2026-11-16 17:00:00'), -- Spider-Man: Brand New Day
-    (3, 2, '2026-11-16 19:00:00'), -- The Odyssey
+    (1, 2, '2026-12-04 15:00:00'), -- Practical Magic 2
+    (2, 2, '2026-12-04 17:00:00'), -- Spider-Man: Brand New Day
+    (3, 2, '2026-12-04 19:00:00'), -- The Odyssey
 
     -- Showroom 3
-    (4, 3, '2026-11-16 15:00:00'), -- Hope
-    (5, 3, '2026-11-16 17:00:00'), -- Runner
-    (6, 3, '2026-11-16 19:00:00'), -- Toy Story 5
+    (4, 3, '2026-12-04 15:00:00'), -- Hope
+    (5, 3, '2026-12-04 17:00:00'), -- Runner
+    (6, 3, '2026-12-04 19:00:00'), -- Toy Story 5
 
-    -- NOVEMBER 17
+    -- DECEMBER 5
 
     -- Showroom 1
-    (7, 1, '2026-11-17 15:00:00'), -- Supergirl
-    (8, 1, '2026-11-17 17:00:00'), -- The Dog Stars
+    (7, 1, '2026-12-05 15:00:00'), -- Supergirl
+    (8, 1, '2026-12-05 17:00:00'), -- The Dog Stars
 
     -- Showroom 2
-    (9, 2, '2026-11-17 15:00:00'), -- PAW Patrol: The Dino Movie
-    (10, 2, '2026-11-17 17:00:00'), -- The End of Oak Street
-
+    (9, 2, '2026-12-05 15:00:00'), -- PAW Patrol: The Dino Movie
+    (10, 2, '2026-12-05 17:00:00'), -- The End of Oak Street
     -- Showroom 3
-    (11, 3, '2026-11-17 15:00:00'), -- Heart of the Beast
-    (12, 3, '2026-11-17 17:00:00'), -- Digger
-    (13, 3, '2026-11-17 19:00:00'); -- Verity
-
+    (11, 3, '2026-12-05 15:00:00'), -- Heart of the Beast
+    (12, 3, '2026-12-05 17:00:00'), -- Digger
+    (13, 3, '2026-12-05 19:00:00'); -- Verity
 INSERT INTO users (email, password_hash)
 VALUES ('customer@test.com', '$2b$10$FQwyLZmawX.dCtl7V0v0GuqUeLEn9/TGxNfRZdqr.Jm/Kf7G.H7YC');
 SET @c = LAST_INSERT_ID();
