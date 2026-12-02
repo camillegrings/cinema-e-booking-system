@@ -3,7 +3,7 @@ import crypto from "crypto";
 import logging from "../db/logging.js";
 import { Connect, Query } from "../db/db.js";
 import { format } from "mysql2";
-import * as Email from "../middleware/email.js";
+import { send } from "../middleware/email.js";
 
 const NAMESPACE = "Profile";
 
@@ -13,6 +13,14 @@ const toId = (value: unknown): number | null => {
 };
 
 const getUserId = (res: Response): number | null => toId(res.locals.jwt?.id);
+
+async function sendEmail(toEmail: string, what: string): Promise<void> {
+	const subject = "Your profile was updated";
+	const msg = `<p>Your ${what} on Cinema E-Booking was changed on ${new Date().toLocaleString()}.</p>
+        <p>If you did not make this change, please reset your password right away.</p>`;
+
+	send(toEmail, subject, msg);
+}
 
 const fail = (res: Response, error: any) => {
 	logging.error(NAMESPACE, error.message, error);
@@ -30,20 +38,31 @@ const encryptCard = (cardNumber: string): Buffer => {
 	}
 	const iv = crypto.randomBytes(12);
 	const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-	const encrypted = Buffer.concat([cipher.update(cardNumber, "utf8"), cipher.final()]);
+	const encrypted = Buffer.concat([
+		cipher.update(cardNumber, "utf8"),
+		cipher.final(),
+	]);
 	return Buffer.concat([iv, cipher.getAuthTag(), encrypted]);
 };
 
 const sendProfileChangedEmail = (email: string, what: string) => {
-	Email.sendProfileChangedEmail(email, what).catch((error) =>
-		logging.error(NAMESPACE, `Profile change email failed: ${error.message}`, error),
+	sendEmail(email, what).catch((error) =>
+		logging.error(
+			NAMESPACE,
+			`Profile change email failed: ${error.message}`,
+			error,
+		),
 	);
 };
 
 const isNonEmpty = (v: unknown) => typeof v === "string" && v.trim().length > 0;
 
 const validAddress = (a: any) =>
-	a && isNonEmpty(a.street) && isNonEmpty(a.city) && isNonEmpty(a.state) && isNonEmpty(a.zipCode);
+	a &&
+	isNonEmpty(a.street) &&
+	isNonEmpty(a.city) &&
+	isNonEmpty(a.state) &&
+	isNonEmpty(a.zipCode);
 
 const parseExpiration = (value: unknown): string | null => {
 	const m = /^(\d{4})-(\d{2})(-\d{2})?$/.exec(String(value));
@@ -78,7 +97,9 @@ const getProfile = (req: Request, res: Response, next: NextFunction) => {
 		)
 			.then((profiles) => {
 				if (profiles.length === 0) {
-					return res.status(404).json({ message: "Customer profile not found" });
+					return res
+						.status(404)
+						.json({ message: "Customer profile not found" });
 				}
 
 				const p = profiles[0];
@@ -101,7 +122,12 @@ const getProfile = (req: Request, res: Response, next: NextFunction) => {
 						status: p.status,
 						subscribedToPromos: Boolean(p.subscribed_to_promos),
 						address: p.street
-							? { street: p.street, city: p.city, state: p.state, zipCode: p.zip_code }
+							? {
+									street: p.street,
+									city: p.city,
+									state: p.state,
+									zipCode: p.zip_code,
+								}
 							: null,
 						cards: cards.map((c: any) => ({
 							id: c.id,
@@ -170,7 +196,13 @@ const updateProfile = (req: Request, res: Response, next: NextFunction) => {
 					await run(
 						connection,
 						"UPDATE addresses SET street = ?, city = ?, state = ?, zip_code = ? WHERE id = ?",
-						[address.street, address.city, address.state, address.zipCode, addressId],
+						[
+							address.street,
+							address.city,
+							address.state,
+							address.zipCode,
+							addressId,
+						],
 					);
 				} else {
 					const inserted = await run(
@@ -188,7 +220,14 @@ const updateProfile = (req: Request, res: Response, next: NextFunction) => {
 				 SET first_name = ?, last_name = ?, phone_number = ?,
 				     subscribed_to_promos = ?, home_address_id = ?
 				 WHERE user_id = ?`,
-				[firstName.trim(), lastName.trim(), phone.trim(), subscribedToPromos ? 1 : 0, addressId, userId],
+				[
+					firstName.trim(),
+					lastName.trim(),
+					phone.trim(),
+					subscribedToPromos ? 1 : 0,
+					addressId,
+					userId,
+				],
 			);
 
 			if (address === null && current[0].home_address_id !== null) {
@@ -205,7 +244,7 @@ const updateProfile = (req: Request, res: Response, next: NextFunction) => {
 		} catch (error: any) {
 			try {
 				await run(connection, "ROLLBACK");
-			} catch { }
+			} catch {}
 			return fail(res, error);
 		} finally {
 			connection.end();
@@ -215,7 +254,8 @@ const updateProfile = (req: Request, res: Response, next: NextFunction) => {
 
 const addCard = (req: Request, res: Response, next: NextFunction) => {
 	const userId = getUserId(res);
-	const { cardNumber, cardholderName, expirationDate, billingAddress } = req.body;
+	const { cardNumber, cardholderName, expirationDate, billingAddress } =
+		req.body;
 
 	if (userId === null) {
 		return res.status(401).json({ message: "Please log in" });
@@ -225,13 +265,17 @@ const addCard = (req: Request, res: Response, next: NextFunction) => {
 	const expiration = parseExpiration(expirationDate);
 
 	if (!/^\d{13,19}$/.test(digits)) {
-		return res.status(400).json({ message: "Card number must be 13 to 19 digits" });
+		return res
+			.status(400)
+			.json({ message: "Card number must be 13 to 19 digits" });
 	}
 	if (!isNonEmpty(cardholderName)) {
 		return res.status(400).json({ message: "Cardholder name is required" });
 	}
 	if (expiration === null) {
-		return res.status(400).json({ message: "Expiration date is invalid or expired" });
+		return res
+			.status(400)
+			.json({ message: "Expiration date is invalid or expired" });
 	}
 	if (!validAddress(billingAddress)) {
 		return res.status(400).json({ message: "Billing address is required" });
@@ -260,7 +304,12 @@ const addCard = (req: Request, res: Response, next: NextFunction) => {
 			const addr = await run(
 				connection,
 				"INSERT INTO addresses (street, city, state, zip_code) VALUES (?, ?, ?, ?)",
-				[billingAddress.street, billingAddress.city, billingAddress.state, billingAddress.zipCode],
+				[
+					billingAddress.street,
+					billingAddress.city,
+					billingAddress.state,
+					billingAddress.zipCode,
+				],
 			);
 
 			const card = await run(
@@ -268,19 +317,33 @@ const addCard = (req: Request, res: Response, next: NextFunction) => {
 				`INSERT INTO payment_cards
 				 (customer_id, slot, card_number_enc, last_four, cardholder_name, expiration_date, billing_address_id)
 				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				[userId, slot, encryptCard(digits), digits.slice(-4), cardholderName.trim(), expiration, addr.insertId],
+				[
+					userId,
+					slot,
+					encryptCard(digits),
+					digits.slice(-4),
+					cardholderName.trim(),
+					expiration,
+					addr.insertId,
+				],
 			);
 
 			await run(connection, "COMMIT");
 
-			const owner = await run(connection, "SELECT email FROM users WHERE id = ?", [userId]);
+			const owner = await run(
+				connection,
+				"SELECT email FROM users WHERE id = ?",
+				[userId],
+			);
 			sendProfileChangedEmail(owner[0].email, "payment cards");
 
-			return res.status(201).json({ message: "Card added", cardId: card.insertId });
+			return res
+				.status(201)
+				.json({ message: "Card added", cardId: card.insertId });
 		} catch (error: any) {
 			try {
 				await run(connection, "ROLLBACK");
-			} catch { }
+			} catch {}
 			return fail(res, error);
 		} finally {
 			connection.end();
@@ -291,7 +354,8 @@ const addCard = (req: Request, res: Response, next: NextFunction) => {
 const updateCard = (req: Request, res: Response, next: NextFunction) => {
 	const userId = getUserId(res);
 	const cardId = toId(req.params.cardId);
-	const { cardNumber, cardholderName, expirationDate, billingAddress } = req.body;
+	const { cardNumber, cardholderName, expirationDate, billingAddress } =
+		req.body;
 
 	if (userId === null) {
 		return res.status(401).json({ message: "Please log in" });
@@ -304,13 +368,17 @@ const updateCard = (req: Request, res: Response, next: NextFunction) => {
 	const digits = cardNumber ? String(cardNumber).replace(/[\s-]/g, "") : null;
 
 	if (digits !== null && !/^\d{13,19}$/.test(digits)) {
-		return res.status(400).json({ message: "Card number must be 13 to 19 digits" });
+		return res
+			.status(400)
+			.json({ message: "Card number must be 13 to 19 digits" });
 	}
 	if (!isNonEmpty(cardholderName)) {
 		return res.status(400).json({ message: "Cardholder name is required" });
 	}
 	if (expiration === null) {
-		return res.status(400).json({ message: "Expiration date is invalid or expired" });
+		return res
+			.status(400)
+			.json({ message: "Expiration date is invalid or expired" });
 	}
 	if (!validAddress(billingAddress)) {
 		return res.status(400).json({ message: "Billing address is required" });
@@ -334,7 +402,13 @@ const updateCard = (req: Request, res: Response, next: NextFunction) => {
 			await run(
 				connection,
 				"UPDATE addresses SET street = ?, city = ?, state = ?, zip_code = ? WHERE id = ?",
-				[billingAddress.street, billingAddress.city, billingAddress.state, billingAddress.zipCode, cards[0].billing_address_id],
+				[
+					billingAddress.street,
+					billingAddress.city,
+					billingAddress.state,
+					billingAddress.zipCode,
+					cards[0].billing_address_id,
+				],
 			);
 
 			if (digits !== null) {
@@ -343,7 +417,14 @@ const updateCard = (req: Request, res: Response, next: NextFunction) => {
 					`UPDATE payment_cards
 					 SET card_number_enc = ?, last_four = ?, cardholder_name = ?, expiration_date = ?
 					 WHERE id = ? AND customer_id = ?`,
-					[encryptCard(digits), digits.slice(-4), cardholderName.trim(), expiration, cardId, userId],
+					[
+						encryptCard(digits),
+						digits.slice(-4),
+						cardholderName.trim(),
+						expiration,
+						cardId,
+						userId,
+					],
 				);
 			} else {
 				await run(
@@ -356,14 +437,18 @@ const updateCard = (req: Request, res: Response, next: NextFunction) => {
 
 			await run(connection, "COMMIT");
 
-			const owner = await run(connection, "SELECT email FROM users WHERE id = ?", [userId]);
+			const owner = await run(
+				connection,
+				"SELECT email FROM users WHERE id = ?",
+				[userId],
+			);
 			sendProfileChangedEmail(owner[0].email, "payment cards");
 
 			return res.status(200).json({ message: "Card updated" });
 		} catch (error: any) {
 			try {
 				await run(connection, "ROLLBACK");
-			} catch { }
+			} catch {}
 			return fail(res, error);
 		} finally {
 			connection.end();
@@ -383,23 +468,29 @@ const deleteCard = (req: Request, res: Response, next: NextFunction) => {
 	}
 
 	Connect().then((connection) => {
-		run(connection, "SELECT billing_address_id FROM payment_cards WHERE id = ? AND customer_id = ?", [
-			cardId,
-			userId,
-		])
+		run(
+			connection,
+			"SELECT billing_address_id FROM payment_cards WHERE id = ? AND customer_id = ?",
+			[cardId, userId],
+		)
 			.then((cards) => {
 				if (cards.length === 0) {
 					return res.status(404).json({ message: "Card not found" });
 				}
 
-				return run(connection, "DELETE FROM payment_cards WHERE id = ? AND customer_id = ?", [
-					cardId,
-					userId,
-				])
+				return run(
+					connection,
+					"DELETE FROM payment_cards WHERE id = ? AND customer_id = ?",
+					[cardId, userId],
+				)
 					.then(() =>
-						run(connection, "DELETE FROM addresses WHERE id = ?", [cards[0].billing_address_id]),
+						run(connection, "DELETE FROM addresses WHERE id = ?", [
+							cards[0].billing_address_id,
+						]),
 					)
-					.then(() => run(connection, "SELECT email FROM users WHERE id = ?", [userId]))
+					.then(() =>
+						run(connection, "SELECT email FROM users WHERE id = ?", [userId]),
+					)
 					.then((owner) => {
 						sendProfileChangedEmail(owner[0].email, "payment cards");
 
@@ -416,5 +507,5 @@ export default {
 	updateProfile,
 	addCard,
 	updateCard,
-	deleteCard
+	deleteCard,
 };

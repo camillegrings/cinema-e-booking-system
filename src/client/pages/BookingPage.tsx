@@ -40,6 +40,7 @@ interface ShowtimeDetails {
 
 export const BookingPage: React.FC = () => {
 	const { id } = useParams<{ id: string }>();
+	const [loading, setLoading] = useState(true);
 	const navigate = useNavigate();
 	const navState = useLocation().state as {
 		movieTitle?: string;
@@ -131,6 +132,32 @@ export const BookingPage: React.FC = () => {
 		sessionStorage.setItem(`meta_${id}`, `${JSON.stringify(meta)}`);
 		sessionStorage.setItem(`login_checkout_flag`, `${id}`);
 	}, [tickets, selectedSeats, id]);
+
+	useEffect(() => {
+		if (!id) return;
+		setLoading(true);
+
+		fetch(`http://localhost:3000/showrooms/get/seats/${id}`)
+			.then(async (res) => {
+				const data = await res.json();
+
+				if (!res.ok)
+					throw new Error(
+						data.message || `Seats fetch failed with ${res.status}`,
+					);
+
+				return data;
+			})
+			.then((data: ShowtimeSeatData[]) => {
+				console.log("Seats fetched successfully:", data);
+				setSeats(data);
+				setLoading(false);
+			})
+			.catch((err) => {
+				console.error("Error fetching seats:", err);
+				setLoading(false);
+			});
+	});
 
 	// Stepper Counter
 	const handleTicketChange = (category: keyof ITickets, delta: number) => {
@@ -230,6 +257,14 @@ export const BookingPage: React.FC = () => {
 			navigate(-1);
 		}
 	};
+
+	if (loading) {
+		return (
+			<div style={{ textAlign: "center", padding: "3rem" }}>
+				Loading seats for this showing...
+			</div>
+		);
+	}
 
 	return (
 		<div className='booking-container'>

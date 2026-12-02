@@ -85,17 +85,21 @@ const getMovie = (req: Request, res: Response, next: NextFunction) => {
 	});
 };
 
-const getMoviesPaginated = (req: Request, res: Response, next: NextFunction) => {
+const getMoviesPaginated = (
+	req: Request,
+	res: Response,
+	next: NextFunction,
+) => {
 	// Pagination parameters
 	const page = Math.max(1, parseInt(req.query.page as string) || 1);
 	const limit = Math.min(
 		50,
-		Math.max(1, parseInt(req.query.limit as string) || 12)
+		Math.max(1, parseInt(req.query.limit as string) || 12),
 	);
 	const offset = (page - 1) * limit;
 
 	// Filter parameters
-	const search = (req.query.query as string || "").trim();
+	const search = ((req.query.query as string) || "").trim();
 	const genre = req.query.genre as string;
 	const status = req.query.status as string;
 	const year = parseInt(req.query.year as string);
@@ -135,7 +139,7 @@ const getMoviesPaginated = (req: Request, res: Response, next: NextFunction) => 
         ${whereClause}
         ORDER BY m.id DESC
         LIMIT ? OFFSET ?`,
-		[...params, limit, offset]
+		[...params, limit, offset],
 	);
 
 	// Query to count all movies matching the filters
@@ -143,7 +147,7 @@ const getMoviesPaginated = (req: Request, res: Response, next: NextFunction) => 
 		`SELECT COUNT(*) AS total
         FROM movies m
         ${whereClause}`,
-		params
+		params,
 	);
 
 	Connect().then((connection) => {
@@ -166,7 +170,8 @@ const getMoviesPaginated = (req: Request, res: Response, next: NextFunction) => 
 									totalPages: Math.ceil(total / limit),
 								},
 							});
-						}).catch((error: any) => {
+						})
+						.catch((error: any) => {
 							logging.error(NAMESPACE, error.message, error);
 
 							return res.status(500).json({
@@ -174,7 +179,8 @@ const getMoviesPaginated = (req: Request, res: Response, next: NextFunction) => 
 								error,
 							});
 						});
-				}).catch((error: any) => {
+				})
+				.catch((error: any) => {
 					logging.error(NAMESPACE, error.message, error);
 
 					return res.status(500).json({
@@ -182,27 +188,9 @@ const getMoviesPaginated = (req: Request, res: Response, next: NextFunction) => 
 						error,
 					});
 				});
-		})
-	})
+		});
+	});
 };
-
-/*
-const getAllFavorites = (req: Request, res: Response, next: NextFunction) => {
-	const userId = getUserId(res);
-
-	if (userId === null) {
-		return res.status(401).json({ message: "Please log in" });
-	}
-
-	let query = format(
-		`SELECT m.*, f.date_added
-		FROM favorite_movies f
-		JOIN movies m ON m.id = f.movie_id
-		WHERE f.customer_id = ?
-		ORDER BY f.date_added DESC`,
-		[userId],
-	);
-	*/
 
 const getShowtimes = (req: Request, res: Response, next: NextFunction) => {
 	const movieId = toId(req.params.id);
@@ -233,7 +221,7 @@ const getShowtimes = (req: Request, res: Response, next: NextFunction) => {
 					(movies as RowDataPacket[]).map((m) => ({
 						...m,
 						is_favorite: true,
-					})) /*, count: movies.length */,
+					})),
 				);
 			})
 			.catch((error) => {
@@ -384,13 +372,7 @@ const addMovie = (req: Request, res: Response, next: NextFunction) => {
 	} = req.body;
 
 	// Validate required fields
-	if (
-		!title ||
-		!genre ||
-		!mpaa_rating ||
-		!release_date ||
-		!status
-	) {
+	if (!title || !genre || !mpaa_rating || !release_date || !status) {
 		return res.status(400).json({
 			message: "Please provide all required fields",
 		});
@@ -456,28 +438,30 @@ const addMovie = (req: Request, res: Response, next: NextFunction) => {
 		],
 	);
 
-	Connect().then((connection) => {
-		Query<QueryResult>(connection, query)
-			.then((result) => {
-				return res.status(201).json({
-					message: "Movie added successfully"
-				});
-			})
-			.catch((error) => {
-				logging.error(NAMESPACE, error.message, error);
+	Connect()
+		.then((connection) => {
+			Query<QueryResult>(connection, query)
+				.then((result) => {
+					return res.status(201).json({
+						message: "Movie added successfully",
+					});
+				})
+				.catch((error) => {
+					logging.error(NAMESPACE, error.message, error);
 
-				return res.status(500).json({
-					message: "Failed to add movie",
-					error: error.message,
+					return res.status(500).json({
+						message: "Failed to add movie",
+						error: error.message,
+					});
 				});
+		})
+		.catch((error) => {
+			logging.error(NAMESPACE, error.message, error);
+
+			return res.status(500).json({
+				message: "Database connection failed",
 			});
-	}).catch((error) => {
-		logging.error(NAMESPACE, error.message, error);
-
-		return res.status(500).json({
-			message: "Database connection failed",
 		});
-	});
 };
 
 export default {
@@ -488,5 +472,5 @@ export default {
 	addFavorite,
 	deleteFavorite,
 	getMoviesPaginated,
-	addMovie
+	addMovie,
 };

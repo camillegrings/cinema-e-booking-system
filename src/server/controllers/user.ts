@@ -4,7 +4,7 @@ import logging from "../db/logging.js";
 import signJWT from "../middleware/signJWT.js";
 import { Connect, Query } from "../db/db.js";
 import { QueryResult } from "mysql2";
-import * as Email from "../middleware/email.js";
+import { send } from "../middleware/email.js";
 import IUser from "../interfaces/user.js";
 import IToken from "../interfaces/token.js";
 import IMySQLResult from "../interfaces/result.js";
@@ -20,6 +20,26 @@ const validateToken = (req: Request, res: Response, next: NextFunction) => {
 		message: "User validated",
 	});
 };
+
+async function sendVerificationCode(
+	toEmail: string,
+	verificationCode: string,
+): Promise<void> {
+	const subject = "Verify your email";
+	const msg = `<p>Your verification code is <strong>${verificationCode}</strong>. This code will be valid for 10 minutes.</p>`;
+
+	send(toEmail, subject, msg);
+}
+
+async function sendPasswordResetCode(
+	toEmail: string,
+	verificationCode: string,
+): Promise<void> {
+	const subject = "Password reset";
+	const msg = `<p>You requested to reset your password. Your verification code is <strong>${verificationCode}</strong>. This code will be valid for 10 minutes.<br>If you did not request a password reset, ignore this email.</p>`;
+
+	send(toEmail, subject, msg);
+}
 
 const requestVerificationCode = (
 	req: Request,
@@ -44,8 +64,7 @@ const requestVerificationCode = (
 					let query = `INSERT INTO verification_tokens (user_id, token, purpose, expires_at, used) VALUES (${users[0].id}, "${verificationCode}", "REGISTRATION", "${date.toISOString().slice(0, 19).replace("T", " ")}", FALSE)`;
 
 					Query<IMySQLResult>(connection, query, false).then(() => {
-						Email.sendVerificationCode(email, verificationCode);
-
+						sendVerificationCode(email, verificationCode);
 						logging.info(NAMESPACE, "Verification code sent.");
 
 						connection.commit((err) => {
@@ -98,8 +117,7 @@ const requestResetPasswordCode = (
 					let query = `INSERT INTO verification_tokens (user_id, token, purpose, expires_at, used ) VALUES (${users[0].id}, "${verificationCode}", "PASSWORD_RESET", "${date.toISOString().slice(0, 19).replace("T", " ")}", FALSE)`;
 
 					Query<IMySQLResult>(connection, query, false).then(() => {
-						Email.sendPasswordResetCode(email, verificationCode);
-
+						sendPasswordResetCode(email, verificationCode);
 						logging.info(NAMESPACE, "Verification code sent.");
 
 						connection.commit((err) => {
